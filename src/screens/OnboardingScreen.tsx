@@ -10,11 +10,9 @@ import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import { colors, spacing, typeScale } from '@/components/theme';
 import { Button, Card, Chip, Stepper, Toggle } from '@/components/ui';
 import { STORE_ORDER, storesById } from '@/data/stores';
-import { DEFAULT_PREFS, type Prefs } from '@/engine/plan';
+import { ALLERGEN_CHOICES, DEFAULT_PREFS, type Prefs } from '@/engine/plan';
 import { completeOnboarding } from '@/state/store';
 import { peso } from '@/engine/grocery';
-
-const ALLERGEN_CHOICES = ['peanut', 'shellfish', 'fish', 'egg', 'dairy', 'soy', 'gluten'];
 
 export default function OnboardingScreen() {
   const [step, setStep] = useState(0);
@@ -136,17 +134,17 @@ export default function OnboardingScreen() {
 
           <Text style={[typeScale.h3, { marginTop: spacing(4), marginBottom: spacing(2) }]}>Allergies to exclude</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-            {ALLERGEN_CHOICES.map((a) => (
+            {ALLERGEN_CHOICES.map(({ value, label }) => (
               <Chip
-                key={a}
-                label={a}
-                active={prefs.allergens.includes(a)}
+                key={value}
+                label={label}
+                active={prefs.allergens.includes(value)}
                 onPress={() =>
                   setPrefs({
                     ...prefs,
-                    allergens: prefs.allergens.includes(a)
-                      ? prefs.allergens.filter((x) => x !== a)
-                      : [...prefs.allergens, a],
+                    allergens: prefs.allergens.includes(value)
+                      ? prefs.allergens.filter((x) => x !== value)
+                      : [...prefs.allergens, value],
                   })
                 }
               />

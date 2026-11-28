@@ -6,9 +6,8 @@ import { colors, spacing, typeScale } from '@/components/theme';
 import { Button, Card, Chip, Stepper, Toggle } from '@/components/ui';
 import { STORE_ORDER, storesById } from '@/data/stores';
 import { peso } from '@/engine/grocery';
+import { ALLERGEN_CHOICES } from '@/engine/plan';
 import { regeneratePlan, resetAll, setStore, updatePrefs, useAppState } from '@/state/store';
-
-const ALLERGEN_CHOICES = ['peanut', 'shellfish', 'fish', 'egg', 'dairy', 'soy', 'gluten'];
 
 export default function SettingsScreen() {
   const state = useAppState();
@@ -68,7 +67,7 @@ export default function SettingsScreen() {
         />
         <Toggle
           label="Vegetarian household"
-          hint="No meat, fish or seafood dishes — use allergy filters for strict exclusion"
+          hint="No meat, fish or seafood dishes — patis seasoning stays; use seafood filter to also drop bagoong"
           value={prefs.diets.vegetarian}
           onChange={(b) => updatePrefs({ diets: { ...prefs.diets, vegetarian: b } })}
         />
@@ -80,16 +79,16 @@ export default function SettingsScreen() {
         />
         <Text style={[typeScale.small, { marginTop: spacing(2), marginBottom: spacing(1) }]}>Allergies</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {ALLERGEN_CHOICES.map((a) => (
+          {ALLERGEN_CHOICES.map(({ value, label }) => (
             <Chip
-              key={a}
-              label={a}
-              active={prefs.allergens.includes(a)}
+              key={value}
+              label={label}
+              active={prefs.allergens.includes(value)}
               onPress={() =>
                 updatePrefs({
-                  allergens: prefs.allergens.includes(a)
-                    ? prefs.allergens.filter((x) => x !== a)
-                    : [...prefs.allergens, a],
+                  allergens: prefs.allergens.includes(value)
+                    ? prefs.allergens.filter((x) => x !== value)
+                    : [...prefs.allergens, value],
                 })
               }
             />

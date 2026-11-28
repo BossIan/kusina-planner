@@ -38,6 +38,41 @@ export const DEFAULT_PREFS: Prefs = {
   leftovers: true,
 };
 
+/**
+ * Allergen filter choices, shared by onboarding and settings.
+ * 'seafood' is the umbrella normal people mean — it expands to fish +
+ * shellfish at filter time. Deliberately absent: sesame and tree nuts
+ * (nothing in the dataset contains them — a filter that never changes
+ * the plan would be decoration), and patis/fish sauce as a trigger
+ * (it's a seasoning in half of Filipino cooking; counting it would gut
+ * the dataset — see the note in recipes.ts).
+ */
+export const ALLERGEN_CHOICES: { value: string; label: string }[] = [
+  { value: 'seafood', label: 'seafood (all)' },
+  { value: 'fish', label: 'fish' },
+  { value: 'shellfish', label: 'shellfish' },
+  { value: 'peanut', label: 'peanut' },
+  { value: 'egg', label: 'egg' },
+  { value: 'dairy', label: 'dairy' },
+  { value: 'soy', label: 'soy' },
+  { value: 'gluten', label: 'gluten' },
+  { value: 'coconut', label: 'coconut' },
+];
+
+/** umbrella allergen → the tags it covers (itself included) */
+const ALLERGEN_EXPANSION: Record<string, string[]> = {
+  seafood: ['seafood', 'fish', 'shellfish'],
+};
+
+/** user selections with umbrellas expanded to the recipe tags they cover */
+export function expandAllergens(selected: string[]): string[] {
+  const out = new Set<string>();
+  for (const a of selected) {
+    for (const t of ALLERGEN_EXPANSION[a] ?? [a]) out.add(t);
+  }
+  return [...out];
+}
+
 export interface PlannedMeal {
   recipeId: string;
   /** true when this slot is the leftover half of a bigBatch cook */
@@ -82,7 +117,10 @@ export function recipeAllowed(r: Recipe, prefs: Prefs): boolean {
   if (diets.noBeef && (r.protein === 'beef' || r.ingredients.some((i) => i.id.includes('beef') || i.id === 'corned-beef' || i.id === 'tapa-beef'))) {
     return false;
   }
-  if (allergens.length && r.allergens.some((a) => allergens.includes(a))) return false;
+  if (allergens.length) {
+    const expanded = expandAllergens(allergens);
+    if (r.allergens.some((a) => expanded.includes(a))) return false;
+  }
   return true;
 }
 

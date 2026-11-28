@@ -12,7 +12,7 @@ around how the Philippines actually eats and shops.
 - **The palengke is a store** — alongside Puregold, SM, Robinsons, Landers and
   S&R. Per-store per-category price multipliers make the comparison real:
   wet markets win on produce/meat/fish, warehouse clubs win on packaged bulk.
-- **44 real recipes** — silog breakfasts, adobo, sinigang, tinola, menudo,
+- **59 real recipes** — silog breakfasts, adobo, sinigang, tinola, menudo,
   ginisang munggo, pancit, kare-kare… with honest quantities in base units
   so costs are computed, never hardcoded. Quantities scale to household size.
 - **Leftover honesty** — big-batch ulam (adobo et al.) cooked tonight and
@@ -51,7 +51,7 @@ src/
 ## Verify
 
 ```bash
-npx jest            # 27 engine tests — dataset integrity, pricing, budget, leftovers
+npx jest            # 35 engine tests — dataset integrity, pricing, budget, leftovers
 npx tsc --noEmit    # typecheck
 npx expo lint       # lint
 npx expo start --web  # run it
@@ -78,7 +78,15 @@ by PSA and keep reference prices.
 - PSA prices are national monthly averages published with a lag — a real
   baseline, not today's shelf tag at a specific store. The store
   multipliers are stylized, not audited.
-- Vegetarian = no meat/fish/seafood dishes; patis/bagoong as seasoning
-  remains unless excluded via allergen filters (strict vegetarians: use them).
+- Vegetarian = no meat/fish/seafood dishes. Seasoning granularity: bagoong
+  alamang counts as shellfish (it's shrimp paste in quantity) and the
+  shellfish/seafood filters catch it — but patis (fish sauce) as a
+  background seasoning is deliberately never tagged, because it seasons
+  half of Filipino cooking and counting it would gut the dataset. Strict
+  vegetarians and severe fish allergies: treat patis-seasoned vegetable
+  dishes as unflagged.
+- Allergen filters: seafood (umbrella for fish + shellfish), fish,
+  shellfish, peanut, egg, dairy, soy, gluten, coconut. Sesame and tree
+  nuts are absent because nothing in the dataset contains them.
 - Recipe import, fridge scan and macro targeting (neateat US features) are
   not implemented — this is the core loop localized, not feature parity.

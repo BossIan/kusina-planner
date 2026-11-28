@@ -10,6 +10,15 @@
  * Ingredient quantities are for the recipe's stated servings, in the
  * base units of ingredients.ts — cost per serving is computed, never
  * hardcoded. Nutrition is a per-serving dietitian-style estimate.
+ *
+ * Allergen tagging rules:
+ *  - tag what the dish substantially contains: the 'fish' tag means fish
+ *    is an ingredient of substance (bangus, tilapia, canned sardines)
+ *  - patis (fish sauce) as a seasoning is deliberately NOT tagged — it
+ *    seasons half of Filipino cooking, so counting it would make the
+ *    fish/seafood filters gut the dataset (user decision)
+ *  - bagoong alamang IS tagged shellfish — it's shrimp paste in
+ *    quantity, not a background seasoning
  */
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner';
@@ -698,7 +707,7 @@ export const RECIPES: Recipe[] = [
     nutrition: { kcal: 270, protein: 9, carbs: 14, fat: 20 },
     protein: 'shrimp',
     tags: ['coconut', 'vegetable-forward'],
-    allergens: ['shellfish'],
+    allergens: ['shellfish', 'coconut'],
     bigBatch: true,
     blurb: 'Squash in coconut milk — creamy without a drop of dairy.',
   },
@@ -872,7 +881,7 @@ export const RECIPES: Recipe[] = [
     nutrition: { kcal: 420, protein: 28, carbs: 14, fat: 29 },
     protein: 'chicken',
     tags: ['coconut', 'stew'],
-    allergens: [],
+    allergens: ['coconut'],
     bigBatch: true,
     blurb: 'Mild coconut curry — the Filipino take, not the Indian one.',
   },
@@ -1375,7 +1384,7 @@ export const RECIPES: Recipe[] = [
     nutrition: { kcal: 510, protein: 20, carbs: 6, fat: 45 },
     protein: 'pork',
     tags: ['coconut', 'spicy', 'bold'],
-    allergens: ['shellfish'],
+    allergens: ['shellfish', 'coconut'],
     bigBatch: true,
     blurb: 'Pork in fiery coconut milk — the train to Bicol is not a gentle ride.',
   },

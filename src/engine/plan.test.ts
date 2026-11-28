@@ -170,6 +170,58 @@ describe('plan generation', () => {
     }
   });
 
+  it('seafood umbrella removes fish and shellfish dishes', () => {
+    const p: Prefs = { ...prefs, allergens: ['seafood'] };
+    const plan = generatePlan(p, costFor('puregold'), 7);
+    expect(plan.days.length).toBe(7);
+    for (const d of plan.days) {
+      for (const m of [d.breakfast, d.lunch, d.dinner]) {
+        const r = RECIPES.find((x) => x.id === m.recipeId)!;
+        expect(r.allergens).not.toContain('fish');
+        expect(r.allergens).not.toContain('shellfish');
+      }
+    }
+  });
+
+  it('seafood filter keeps patis-seasoned dishes (fish sauce is seasoning, not seafood)', () => {
+    const p: Prefs = { ...prefs, allergens: ['seafood'] };
+    // tinolang-manok is seasoned with patis but contains no fish/shellfish —
+    // it must survive the seafood filter or half the dataset is gutted
+    expect(recipeAllowed(RECIPES.find((x) => x.id === 'tinolang-manok')!, p)).toBe(true);
+    expect(recipeAllowed(RECIPES.find((x) => x.id === 'sinigang-baboy')!, p)).toBe(true);
+    // ...while actual fish and shellfish dishes are excluded
+    expect(recipeAllowed(RECIPES.find((x) => x.id === 'sinigang-hipon')!, p)).toBe(false);
+    expect(recipeAllowed(RECIPES.find((x) => x.id === 'sarciadong-isda')!, p)).toBe(false);
+    // bagoong alamang is shrimp paste in quantity — it counts as shellfish
+    expect(recipeAllowed(RECIPES.find((x) => x.id === 'bicol-express')!, p)).toBe(false);
+  });
+
+  it('coconut filter removes gata dishes', () => {
+    const p: Prefs = { ...prefs, allergens: ['coconut'] };
+    expect(recipeAllowed(RECIPES.find((x) => x.id === 'ginataang-kalabasa')!, p)).toBe(false);
+    expect(recipeAllowed(RECIPES.find((x) => x.id === 'chicken-curry')!, p)).toBe(false);
+    expect(recipeAllowed(RECIPES.find((x) => x.id === 'bicol-express')!, p)).toBe(false);
+    expect(recipeAllowed(RECIPES.find((x) => x.id === 'chicken-adobo')!, p)).toBe(true);
+    const plan = generatePlan(p, costFor('puregold'), 7);
+    expect(plan.days.length).toBe(7);
+  });
+
+  it('allergen tags stay consistent with ingredients and protein class', () => {
+    // dataset invariant: if this trips, a filter silently misses a recipe
+    for (const r of RECIPES) {
+      if (r.protein === 'fish') expect(r.allergens).toContain('fish');
+      if (r.protein === 'shrimp') expect(r.allergens).toContain('shellfish');
+      if (r.ingredients.some((i) => i.id === 'coconut-milk')) expect(r.allergens).toContain('coconut');
+      if (r.ingredients.some((i) => i.id === 'bagoong')) expect(r.allergens).toContain('shellfish');
+      // the patis rule: seasoning-only fish sauce must never be tagged fish,
+      // or the seafood filter guts the dataset
+      const substantiveFish = r.ingredients.some((i) =>
+        ['bangus', 'tilapia', 'galunggong', 'sardines-canned', 'tuna-canned'].includes(i.id),
+      );
+      if (!substantiveFish) expect(r.allergens).not.toContain('fish');
+    }
+  });
+
   it('vegetarian plans contain no meat/fish/shrimp recipes', () => {
     const veg: Prefs = { ...prefs, diets: { noPork: false, noBeef: false, vegetarian: true } };
     const plan = generatePlan(veg, costFor('puregold'), 11);

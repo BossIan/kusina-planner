@@ -1,0 +1,268 @@
+/**
+ * App state — onboarding prefs, the generated week plan, grocery
+ * check-offs. Persisted to AsyncStorage so the week survives restarts.
+ *
+ * React 19 + RN 0.88: plain useSyncExternalStore pattern, no external
+ * state library needed at this scale.
+ */
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSyncExternalStore } from 'react';
+import {
+  DEFAULT_PREFS,
+  generatePlan,
+  swapMeal,
+  type CostFn,
+  type Prefs,
+  type WeekPlan,
+  type MealType,
+} from '../engine/plan';
+import { recipeCostAt, riceCostPerMealAt, type PriceOverrides } from '../engine/grocery';
+import { fetchLatestPrices } from '../engine/pricefeed';
+import { storesById } from '../data/stores';
+
+export interface PriceFeed {
+  /** ISO time of the successful fetch */
+  updatedAt: string;
+  /** PSA data period, e.g. "October 2026" */
+  period: string;
+  /** ingredientId -> pesos per base unit, national monthly average */
+  prices: PriceOverrides;
+}
+
+export interface AppState {
+  hydrated: boolean;
+  onboarded: boolean;
+  storeId: string;
+  prefs: Prefs;
+  plan: WeekPlan | null;
+  seed: number;
+  /** grocery line ingredientIds the user has checked off */
+  checked: Record<string, boolean>;
+  /** user-corrected reference prices, ingredientId -> pesos per base unit */
+  priceOverrides: PriceOverrides;
+  /** latest online price pull from the PSA OpenSTAT feed */
+  priceFeed: PriceFeed | null;
+  /** transient — true while an online update is in flight */
+  priceUpdating: boolean;
+  /** last online update failure message, transient */
+  priceUpdateError: string | null;
+}
+
+const STORAGE_KEY = 'neateat-ph/v1';
+
+let state: AppState = {
+  hydrated: false,
+  onboarded: false,
+  storeId: 'puregold',
+  prefs: DEFAULT_PREFS,
+  plan: null,
+  seed: 42,
+  checked: {},
+  priceOverrides: {},
+  priceFeed: null,
+  priceUpdating: false,
+  priceUpdateError: null,
+};
+
+const listeners = new Set<() => void>();
+
+function emit() {
+  for (const l of listeners) l();
+  persist();
+}
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+function persist() {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    const { onboarded, storeId, prefs, plan, seed, checked, priceOverrides, priceFeed } = state;
+    AsyncStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ onboarded, storeId, prefs, plan, seed, checked, priceOverrides, priceFeed }),
+    ).catch(() => {});
+  }, 250);
+}
+
+export async function hydrate(): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      state = { ...state, ...saved, hydrated: true };
+    } else {
+      state = { ...state, hydrated: true };
+    }
+  } catch {
+    state = { ...state, hydrated: true };
+  }
+  for (const l of listeners) l();
+}
+
+export function getState(): AppState {
+  return state;
+}
+
+export function useAppState(): AppState {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => state,
+    () => state,
+  );
+}
+
+/* ── actions ────────────────────────────────────────────────────── */
+
+export function completeOnboarding(storeId: string, prefs: Prefs) {
+  state = {
+    ...state,
+    onboarded: true,
+    storeId,
+    prefs,
+    plan: generatePlan(prefs, realCostFn(storeId), state.seed),
+    checked: {},
+  };
+  emit();
+}
+
+export function regeneratePlan() {
+  if (!state.onboarded) return;
+  const seed = state.seed + 1;
+  state = {
+    ...state,
+    seed,
+    plan: generatePlan(state.prefs, realCostFn(state.storeId), seed),
+    checked: {},
+  };
+  emit();
+}
+
+export function swapSlot(day: number, slot: MealType) {
+  if (!state.plan) return;
+  state = {
+    ...state,
+    plan: swapMeal(state.plan, day, slot, state.prefs, state.seed + day),
+  };
+  emit();
+}
+
+export function setStore(storeId: string) {
+  state = { ...state, storeId };
+  emit();
+}
+
+export function updatePrefs(patch: Partial<Prefs>) {
+  const prefs = { ...state.prefs, ...patch };
+  state = {
+    ...state,
+    prefs,
+    plan: generatePlan(prefs, realCostFn(state.storeId), state.seed),
+    checked: {},
+  };
+  emit();
+}
+
+export function toggleChecked(ingredientId: string) {
+  state = {
+    ...state,
+    checked: { ...state.checked, [ingredientId]: !state.checked[ingredientId] },
+  };
+  emit();
+}
+
+export function setPriceOverride(ingredientId: string, price: number | null) {
+  const priceOverrides = { ...state.priceOverrides };
+  if (price === null || !(price > 0)) {
+    delete priceOverrides[ingredientId];
+  } else {
+    priceOverrides[ingredientId] = price;
+  }
+  state = { ...state, priceOverrides };
+  emit();
+}
+
+export function clearPriceOverrides() {
+  state = { ...state, priceOverrides: {} };
+  emit();
+}
+
+/**
+ * Pull fresh prices from the PSA OpenSTAT feed. Updates every cost
+ * display in place — the current plan's structure is untouched (users
+ * keep their swaps); regenerating re-plans against the new prices.
+ */
+export async function updatePricesOnline(): Promise<boolean> {
+  if (state.priceUpdating) return false;
+  state = { ...state, priceUpdating: true, priceUpdateError: null };
+  emit();
+  try {
+    const result = await fetchLatestPrices();
+    if (!result.ok) {
+      state = { ...state, priceUpdating: false, priceUpdateError: result.error ?? 'feed unreachable' };
+      emit();
+      return false;
+    }
+    state = {
+      ...state,
+      priceUpdating: false,
+      priceUpdateError: null,
+      priceFeed: {
+        updatedAt: new Date().toISOString(),
+        period: result.period,
+        prices: result.prices,
+      },
+    };
+    emit();
+    return true;
+  } catch (e) {
+    state = {
+      ...state,
+      priceUpdating: false,
+      priceUpdateError: e instanceof Error ? e.message : 'network error',
+    };
+    emit();
+    return false;
+  }
+}
+
+export function clearPriceFeed() {
+  state = { ...state, priceFeed: null };
+  emit();
+}
+
+/**
+ * Resolved price layer for every cost calculation: PSA feed prices
+ * replace reference prices, manual user corrections sit on top.
+ */
+export function effectiveOverrides(s: AppState = state): PriceOverrides {
+  return { ...(s.priceFeed?.prices ?? {}), ...s.priceOverrides };
+}
+
+/** auto-update cadence — the PSA publishes monthly; weekly checks are plenty */
+const FEED_STALE_MS = 7 * 24 * 3600 * 1000;
+
+/** silent background refresh on app start, at most weekly, failures swallowed */
+export function maybeAutoUpdatePrices() {
+  if (state.priceUpdating) return;
+  const last = state.priceFeed?.updatedAt;
+  if (last && Date.now() - new Date(last).getTime() < FEED_STALE_MS) return;
+  updatePricesOnline().catch(() => {});
+}
+
+export function resetAll() {
+  state = { ...state, onboarded: false, plan: null, checked: {}, prefs: DEFAULT_PREFS };
+  emit();
+}
+
+/** store-adjusted cost function for plan generation — includes feed + user price overrides */
+export function realCostFn(storeId: string): CostFn {
+  const store = storesById[storeId] ?? storesById.puregold;
+  const overrides = effectiveOverrides();
+  return {
+    recipeCost: (r, hh) => recipeCostAt(r, hh, store, overrides),
+    riceCostPerMeal: (hh) => riceCostPerMealAt(hh, store, overrides),
+  };
+}

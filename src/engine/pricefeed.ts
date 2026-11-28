@@ -145,7 +145,16 @@ async function fetchJson(url: string, init?: RequestInit, timeoutMs = 15000): Pr
       headers: { 'User-Agent': UA, ...(init?.headers ?? {}) },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    // parse manually: PSA POST responses carry a UTF-8 BOM. Browsers strip
+    // it inside response.json() per the fetch spec — React Native does NOT,
+    // and JSON.parse chokes on it. Broke on-device while browser QA passed.
+    const text = await res.text();
+    const cleaned = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    const trimmed = cleaned.trimStart();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+      throw new Error('server returned a non-JSON page — likely down or blocking');
+    }
+    return JSON.parse(trimmed);
   } finally {
     clearTimeout(timer);
   }
@@ -156,7 +165,9 @@ async function fetchJson(url: string, init?: RequestInit, timeoutMs = 15000): Pr
  * Per table: one metadata GET + one data POST (all commodities, national
  * level, latest two years). Latest non-null month wins per commodity.
  */
-export async function fetchLatestPrices(): Promise<FeedResult> {
+export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?: number } = {}): Promise<FeedResult> {
+  const pacingMs = opts.pacingMs ?? 400;
+  const retryDelayMs = opts.retryDelayMs ?? 800;
   const prices: PriceOverrides = {};
   let bestTs = -1;
   let bestPeriod = '';
@@ -169,7 +180,7 @@ export async function fetchLatestPrices(): Promise<FeedResult> {
     // failing while the same queries succeed solo). Pace the tables and
     // retry once; partial coverage is still better than none and is
     // honestly displayed.
-    if (!firstTable) await new Promise((r) => setTimeout(r, 400));
+    if (!firstTable && pacingMs > 0) await new Promise((r) => setTimeout(r, pacingMs));
     firstTable = false;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -249,7 +260,7 @@ export async function fetchLatestPrices(): Promise<FeedResult> {
         if (attempt === 1) {
           errors.push(`${table}: ${e instanceof Error ? e.message : String(e)}`);
         } else {
-          await new Promise((r) => setTimeout(r, 800));
+          await new Promise((r) => setTimeout(r, retryDelayMs));
         }
       }
     }

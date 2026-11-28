@@ -6,9 +6,10 @@ around how the Philippines actually eats and shops.
 
 ## What makes it Filipino
 
-- **Rice + ulam structure** — every lunch and dinner assumes rice, costed as a
-  staple (~0.08 kg raw per person per rice meal). Silog breakfasts count as
-  rice meals.
+- **Rice + ulam structure** — lunch and dinner assume rice, costed as a
+  staple (~0.08 kg raw per person per rice meal), except one-dish carb meals
+  (pancit IS the carb — no rice alongside). Silog breakfasts count as rice
+  meals.
 - **The palengke is a store** — alongside Puregold, SM, Robinsons, Landers and
   S&R. Per-store per-category price multipliers make the comparison real:
   wet markets win on produce/meat/fish, warehouse clubs win on packaged bulk.
@@ -29,7 +30,8 @@ around how the Philippines actually eats and shops.
 src/
   data/        stores, ingredient price list (2026 reference pesos), recipes
   engine/      plan.ts (generation, budget rebalance, variety upgrade),
-               grocery.ts (aggregation, store pricing), plan.test.ts
+               grocery.ts (aggregation, store pricing),
+               pricefeed.ts (PSA/CPI online price layers) + tests
   state/       store.ts — useSyncExternalStore + AsyncStorage persistence
   screens/     screen bodies (Onboarding, Week, Grocery, Cookbook, Settings, RecipeDetail)
   app/         expo-router routes only
@@ -51,7 +53,7 @@ src/
 ## Verify
 
 ```bash
-npx jest            # 39 engine tests — dataset integrity, pricing, budget, leftovers, feed layers
+npx jest            # 46 engine tests — dataset integrity, pricing, budget, leftovers, feed layers
 npx tsc --noEmit    # typecheck
 npx expo lint       # lint
 npx expo start --web  # run it

@@ -220,4 +220,50 @@ describe('pricefeed', () => {
     expect(result.prices.salt).toBeUndefined();
   });
 
+  it('converts per-kilo PSA prices into bundle units for leafy greens', async () => {
+    // the on-device overcosting bug: kangkong is sold by the bundle (tali)
+    // but PSA quotes per kilo — applying 68.91/kg to a per-bundle unit
+    // overcosted it ~3.4x. The feed must multiply by the bundle weight.
+    const META_LEAFY = {
+      variables: [
+        { code: 'Geolocation', values: ['000000000'], valueTexts: ['PHILIPPINES'] },
+        { code: 'Commodity', values: ['0'], valueTexts: ['KANGKONG, 1 KG'] },
+        { code: 'Year', values: ['8'], valueTexts: ['2026'] },
+        { code: 'Period', values: ['9'], valueTexts: ['October'] },
+      ],
+    };
+    const DATA_LEAFY = {
+      columns: [
+        { code: 'Geolocation', text: 'Geolocation' },
+        { code: 'Commodity', text: 'Commodity' },
+        { code: 'Year', text: 'Year' },
+        { code: 'Period', text: 'Period' },
+        { code: 'values', text: 'values' },
+      ],
+      data: [{ key: ['000000000', '0', '8', '9'], values: ['68.91'] }],
+    };
+    globalThis.fetch = jest.fn(async (url: any, init?: any) => {
+      const isPost = init?.method === 'POST';
+      const u = String(url);
+      const leafy = u.includes('0042M4ARN06');
+      const meta = leafy ? META_LEAFY : { variables: [] };
+      const data = leafy
+        ? DATA_LEAFY
+        : { columns: DATA_LEAFY.columns, data: [] };
+      if (u.includes('/PI/CPI/')) throw new Error('cpi not needed here');
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(isPost ? data : meta),
+      } as any;
+    }) as any;
+    const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0 });
+    expect(result.ok).toBe(true);
+    // 68.91 per kilo x 0.30 kg per bundle = 20.67 per bundle — NOT 68.91
+    expect(result.prices.kangkong).toBeCloseTo(20.67, 2);
+    expect(result.prices.kangkong).toBeLessThan(30);
+    // kg-priced ingredients are untouched by conversion
+    expect(result.prices.rice).toBeUndefined(); // rice table empty in this mock — no accidental conversion
+  });
+
 });

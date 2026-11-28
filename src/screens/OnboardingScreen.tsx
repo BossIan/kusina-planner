@@ -11,13 +11,16 @@ import { colors, spacing, typeScale } from '@/components/theme';
 import { Button, Card, Chip, Stepper, Toggle } from '@/components/ui';
 import { STORE_ORDER, storesById } from '@/data/stores';
 import { ALLERGEN_CHOICES, DEFAULT_PREFS, type Prefs } from '@/engine/plan';
-import { completeOnboarding } from '@/state/store';
+import { completeOnboarding, useAppState } from '@/state/store';
 import { peso } from '@/engine/grocery';
 
 export default function OnboardingScreen() {
   const [step, setStep] = useState(0);
   const [storeId, setStoreId] = useState('puregold');
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
+  // impossible filter combos reject plan generation — the store keeps the
+  // user in onboarding and reports why through planError
+  const planError = useAppState().planError;
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
@@ -70,7 +73,7 @@ export default function OnboardingScreen() {
             format={(n) => peso(n)}
           />
           <View style={styles.presetRow}>
-            {[1500, 2500, 3500, 5000].map((n) => (
+            {[2000, 3000, 4000, 5500].map((n) => (
               <Chip
                 key={n}
                 label={peso(n)}
@@ -81,8 +84,8 @@ export default function OnboardingScreen() {
           </View>
           <Text style={[typeScale.small, { textAlign: 'center', marginTop: spacing(2) }]}>
             Typical honest range for {prefs.householdSize} {prefs.householdSize === 1 ? 'person' : 'people'}:{' '}
-            {peso(500 * prefs.householdSize)}–{peso(800 * prefs.householdSize)}/week. Lower works — expect
-            repetition, exactly like real tight weeks.
+            {peso(700 * prefs.householdSize)}–{peso(1000 * prefs.householdSize)}/week at late-2026 prices. Lower
+            works — expect repetition, exactly like real tight weeks.
           </Text>
           <View style={{ marginTop: spacing(4) }}>
             <Text style={typeScale.h3}>Household size</Text>
@@ -150,6 +153,12 @@ export default function OnboardingScreen() {
               />
             ))}
           </View>
+
+          {planError ? (
+            <Text style={[typeScale.small, { color: colors.danger, marginTop: spacing(3) }]} testID="plan-error">
+              {planError} — loosen one filter above, then try again.
+            </Text>
+          ) : null}
 
           <View style={{ flexDirection: 'row', marginTop: spacing(5), gap: spacing(3) }}>
             <View style={{ flex: 1 }}>

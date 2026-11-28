@@ -7,7 +7,7 @@
 import { RECIPES, type Recipe } from '../data/recipes';
 import { ingredient, type IngredientDef } from '../data/ingredients';
 import { STORE_ORDER, storesById, type StoreDef, type Category } from '../data/stores';
-import type { WeekPlan, Prefs } from './plan';
+import { riceMealsForDay, type WeekPlan, type Prefs } from './plan';
 
 const RICE_KG_PER_PERSON_MEAL = 0.08;
 
@@ -21,7 +21,11 @@ export type PriceOverrides = Record<string, number>;
 
 /** price of 1 base unit of an ingredient at a store */
 export function priceAt(ing: IngredientDef, store: StoreDef, overrides?: PriceOverrides): number {
-  const mult = store.multiplier[ing.category] ?? 1;
+  // fall back to the store's DEFAULT multiplier for categories it doesn't
+  // list explicitly — not to 1.0. Falling back to reference pricing made
+  // SM/Robinsons/S&R look cheaper than they are in uncovered categories
+  // (condiments, canned goods…) and compressed the whole store comparison.
+  const mult = store.multiplier[ing.category] ?? store.defaultMultiplier;
   const base = overrides?.[ing.id] ?? ing.price;
   return round2(base * mult);
 }
@@ -97,13 +101,11 @@ export function buildGroceryList(plan: WeekPlan, prefs: Prefs, storeId: string, 
     }
   }
 
-  // staple rice — tracked by meal, matching plan.ts cost logic
+  // staple rice — tracked by meal, matching plan.ts cost logic exactly:
+  // shared helper so the bill and the planner can never drift apart
   let riceMeals = 0;
   for (const d of plan.days) {
-    riceMeals += 2;
-    if (RECIPES.find((r) => r.id === d.breakfast.recipeId)?.riceMeal) {
-      riceMeals += 1;
-    }
+    riceMeals += riceMealsForDay(d);
   }
   add('rice', RICE_KG_PER_PERSON_MEAL * prefs.householdSize * riceMeals);
 

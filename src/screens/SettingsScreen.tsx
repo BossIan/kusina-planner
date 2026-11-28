@@ -94,6 +94,11 @@ export default function SettingsScreen() {
             />
           ))}
         </View>
+        {state.planError ? (
+          <Text style={[typeScale.small, { color: colors.danger, marginTop: spacing(2) }]} testID="plan-error">
+            {state.planError} — your last change was not applied. Loosen one filter and the plan rebuilds.
+          </Text>
+        ) : null}
       </Card>
 
       <Text style={[typeScale.h2, { marginTop: spacing(5), marginBottom: spacing(2) }]}>Prices</Text>

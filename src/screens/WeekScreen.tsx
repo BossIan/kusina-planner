@@ -10,7 +10,7 @@ import { colors, spacing, typeScale } from '@/components/theme';
 import { Button, Card } from '@/components/ui';
 import { RECIPE_LOOKUP } from '@/data/lookup';
 import { buildGroceryList, peso, recipeCostAt } from '@/engine/grocery';
-import { type MealType } from '@/engine/plan';
+import { hasLeftoverDependent, type MealType } from '@/engine/plan';
 import { effectiveOverrides, regeneratePlan, swapSlot, useAppState } from '@/state/store';
 import { storesById } from '@/data/stores';
 
@@ -54,7 +54,14 @@ export default function WeekScreen() {
             const meal = d[slot];
             const recipe = RECIPE_LOOKUP.get(meal.recipeId);
             if (!recipe) return null;
-            const cost = meal.isLeftover ? 0 : recipeCostAt(recipe, state.prefs.householdSize, store, overrides);
+            // a dinner whose leftovers ARE tomorrow's lunch is cooked as a
+            // double batch — the grocery bill charges it that way, so the row
+            // must show the doubled cost or the rows can't reconcile with the
+            // week total (found in the full-system review: invisible ~₱80-150
+            // per leftover pair made the total look inflated)
+            const doubleBatch = slot === 'dinner' && !meal.isLeftover && hasLeftoverDependent(state.plan!, d.day);
+            const batchMult = doubleBatch ? 2 : 1;
+            const cost = meal.isLeftover ? 0 : recipeCostAt(recipe, state.prefs.householdSize, store, overrides) * batchMult;
             return (
               <View key={slot} style={styles.mealRow}>
                 <Link href={`/recipe/${recipe.id}`} asChild>
@@ -69,6 +76,7 @@ export default function WeekScreen() {
                         </Text>
                         <Text style={typeScale.small}>
                           {meal.isLeftover ? 'already cooked' : peso(cost)}
+                          {doubleBatch ? ' · double batch, covers 2 meals' : ''}
                           {' · '}
                           {recipe.prepMin + recipe.cookMin} min
                         </Text>

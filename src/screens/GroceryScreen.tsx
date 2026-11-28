@@ -2,7 +2,7 @@
  * Grocery list — the neateat signature feature, PH edition.
  * Combined quantities across the whole week, costed per line at the
  * user's store, grouped by category, with a running total against the
- * budget and a live price comparison across all five stores.
+ * budget and a live price comparison across all six stores.
  */
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';

@@ -49,6 +49,9 @@ export interface Recipe {
   bigBatch?: boolean;
   /** eats with rice as the base grain — silog breakfasts; drives staple costing */
   riceMeal?: boolean;
+  /** the dish IS the carb — pancit and other one-dish noodle meals are not
+   * eaten with rice, so the planner must not add staple rice to that slot */
+  noRice?: boolean;
   blurb: string;
 }
 
@@ -740,6 +743,7 @@ export const RECIPES: Recipe[] = [
     tags: ['noodles', 'one-pot'],
     allergens: ['soy', 'gluten'],
     bigBatch: true,
+    noRice: true,
     blurb: 'Birthday noodles — long strands, long life.',
   },
   {
@@ -769,6 +773,7 @@ export const RECIPES: Recipe[] = [
     tags: ['noodles', 'one-pot'],
     allergens: ['soy', 'gluten', 'shellfish'],
     bigBatch: true,
+    noRice: true,
     blurb: 'Wheat-noodle pancit, the merienda that eats like dinner.',
   },
   {

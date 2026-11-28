@@ -11,6 +11,7 @@ import {
   estimateWeekCost,
   generatePlan,
   recipeAllowed,
+  riceMealsForDay,
   swapMeal,
   type Prefs,
   type CostFn,
@@ -75,6 +76,22 @@ describe('pricing', () => {
     const four = riceCostPerMealAt(4, storesById.puregold);
     expect(four).toBeCloseTo(one * 4, 5);
   });
+
+  it('unlisted categories fall back to the store default multiplier, not reference', () => {
+    // regression: grocery.ts used to fall back to 1.0 for categories a store
+    // doesn't list explicitly — SM/Robinsons/S&R looked cheaper than they are
+    // and the whole store comparison compressed. SM lists no 'condiments'
+    // multiplier, so soy sauce must price at the 1.05 default, not 1.0.
+    const toyo = ingredient('soy-sauce');
+    expect(storesById.sm.multiplier.condiments).toBeUndefined();
+    expect(priceAt(toyo, storesById.sm)).toBeCloseTo(toyo.price * 1.05, 2);
+    // Landers default is BELOW reference (0.97) — canned goods must be cheaper there
+    const spam = ingredient('spam');
+    expect(storesById.landers.multiplier.can).toBeUndefined();
+    expect(priceAt(spam, storesById.landers)).toBeCloseTo(spam.price * 0.97, 2);
+    // explicit multipliers still win over the default
+    expect(priceAt(ingredient('rice'), storesById.snr)).toBeCloseTo(ingredient('rice').price * 0.88, 2);
+  });
 });
 
 describe('plan generation', () => {
@@ -119,17 +136,18 @@ describe('plan generation', () => {
     }
   });
 
-  it('budget pressure works even when the target is impossible (hh6 on ₱2500)', () => {
-    // ₱2500/wk for 6 people is below the honest food floor — the engine
-    // cannot hit it, but it must squeeze hard, not give up and splurge:
-    // the tight-budget plan must cost meaningfully less than the
-    // comfortable-budget plan for the same seed.
-    const tight: Prefs = { ...prefs, householdSize: 6, weeklyBudget: 2500 };
-    const comfy: Prefs = { ...prefs, householdSize: 6, weeklyBudget: 4500 };
+  it('budget pressure works even when the target is impossible (hh6 on ₱3000)', () => {
+    // the hh6 food floor at PSA-anchored prices measures ~₱4,300-4,700 — so
+    // ₱3000/wk for 6 people is genuinely impossible. The engine cannot hit
+    // it, but it must squeeze hard, not give up and splurge: the tight-budget
+    // plan must cost meaningfully less than the comfortable one for the
+    // same seed.
+    const tight: Prefs = { ...prefs, householdSize: 6, weeklyBudget: 3000 };
+    const comfy: Prefs = { ...prefs, householdSize: 6, weeklyBudget: 6000 };
     const tightTotal = estimateWeekCost(generatePlan(tight, costFor('puregold'), 17), tight, costFor('puregold'));
     const comfyTotal = estimateWeekCost(generatePlan(comfy, costFor('puregold'), 17), comfy, costFor('puregold'));
     expect(tightTotal).toBeLessThan(comfyTotal - 300);
-    expect(comfyTotal).toBeLessThanOrEqual(4500);
+    expect(comfyTotal).toBeLessThanOrEqual(6000);
   });
 
   it('never orphans a leftover lunch when its dinner gets swapped', () => {
@@ -241,6 +259,49 @@ describe('plan generation', () => {
     // other slots untouched
     expect(after.days[2].breakfast.recipeId).toBe(plan.days[2].breakfast.recipeId);
   });
+
+  it('successive swap seeds explore the pool instead of ping-ponging', () => {
+    // regression: the store used to seed swaps with a per-slot constant, so
+    // repeated taps walked the identical rng sequence and cycled between two
+    // recipes. With a monotonic counter mixed in, the picks must vary.
+    const plan = generatePlan(prefs, costFor('puregold'), 42);
+    const picks = new Set<string>();
+    let current = plan;
+    for (let bump = 1; bump <= 8; bump++) {
+      current = swapMeal(current, 2, 'dinner', prefs, 42 + 2 + bump);
+      picks.add(current.days[2].dinner.recipeId);
+    }
+    expect(picks.size).toBeGreaterThan(2);
+  });
+
+  it('restrictive-but-possible filters degrade to repetition instead of crashing', () => {
+    // vegetarian + seafood + egg allergy leaves ~4 eligible ulam — the old
+    // 7-recipe floor threw and the uncaught exception crashed the app.
+    // Repetition is the honest answer to a restrictive combination.
+    const harsh: Prefs = {
+      ...prefs,
+      diets: { noPork: false, noBeef: false, vegetarian: true },
+      allergens: ['seafood', 'egg'],
+    };
+    const plan = generatePlan(harsh, costFor('puregold'), 42);
+    expect(plan.days).toHaveLength(7);
+    for (const d of plan.days) {
+      for (const m of [d.breakfast, d.lunch, d.dinner]) {
+        const r = RECIPES.find((x) => x.id === m.recipeId)!;
+        expect(recipeAllowed(r, harsh)).toBe(true);
+      }
+    }
+  });
+
+  it('truly impossible filters throw the friendly error, not a crash-in-flight', () => {
+    // excluding every allergen class leaves zero breakfasts — the engine
+    // must reject honestly so the state layer can surface a readable message
+    const impossible: Prefs = {
+      ...prefs,
+      allergens: ['seafood', 'fish', 'shellfish', 'peanut', 'egg', 'dairy', 'soy', 'gluten', 'coconut'],
+    };
+    expect(() => generatePlan(impossible, costFor('puregold'), 42)).toThrow(/loosen/);
+  });
 });
 
 describe('grocery list', () => {
@@ -326,6 +387,34 @@ describe('price overrides and feed layering', () => {
       if (r.riceMeal) {
         expect(r.mealTypes).toContain('breakfast');
       }
+    }
+  });
+
+  it('pancit slots do not add staple rice — the dish IS the carb', () => {
+    // regression: both engines used to charge rice for every lunch/dinner
+    // unconditionally — a pancit dinner meant double carbs in cost and basket
+    const pancit = RECIPES.find((r) => r.id === 'pancit-bihon')!;
+    const adobo = RECIPES.find((r) => r.id === 'chicken-adobo')!;
+    expect(pancit.noRice).toBe(true);
+    expect(adobo.noRice).toBeFalsy();
+    const day = (dinnerId: string): import('./plan').DayPlan => ({
+      day: 0,
+      breakfast: { recipeId: 'pandesal-eggs', isLeftover: false },
+      lunch: { recipeId: 'chicken-adobo', isLeftover: false },
+      dinner: { recipeId: dinnerId, isLeftover: false },
+    });
+    // pancit dinner: pandesal breakfast (no rice) + adobo lunch (rice) + pancit (no rice) = 1
+    expect(riceMealsForDay(day('pancit-bihon'))).toBe(1);
+    // adobo dinner: same but dinner eats rice = 2
+    expect(riceMealsForDay(day('chicken-adobo'))).toBe(2);
+  });
+
+  it('noodle soups that are eaten with rice keep their rice pairing', () => {
+    // the line drawn honestly: pancit is a standalone carb meal, but brothy
+    // sopas/misua are commonly eaten with rice — they must NOT be noRice
+    for (const id of ['sopas', 'sardinas-misua']) {
+      const r = RECIPES.find((x) => x.id === id);
+      if (r) expect(r.noRice).toBeFalsy();
     }
   });
 });

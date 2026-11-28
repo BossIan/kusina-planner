@@ -50,6 +50,13 @@ export interface AppState {
   priceUpdating: boolean;
   /** last online update failure message, transient */
   priceUpdateError: string | null;
+  /** monotonic swap counter — feeds the swap rng so repeated taps explore
+   * the pool instead of ping-ponging between two deterministic picks.
+   * Transient: not persisted, a fresh session simply re-walks the pool. */
+  swapCount: number;
+  /** last plan-generation failure (filter combos with zero eligible recipes),
+   * transient — surfaced in settings/onboarding instead of crashing */
+  planError: string | null;
 }
 
 const STORAGE_KEY = 'neateat-ph/v1';
@@ -66,6 +73,8 @@ let state: AppState = {
   priceFeed: null,
   priceUpdating: false,
   priceUpdateError: null,
+  swapCount: 0,
+  planError: null,
 };
 
 const listeners = new Set<() => void>();
@@ -119,35 +128,57 @@ export function useAppState(): AppState {
 
 /* ── actions ────────────────────────────────────────────────────── */
 
+/**
+ * generatePlan throws when filters leave zero eligible recipes. That must
+ * NEVER escape into a UI event handler — an uncaught throw there crashes
+ * the app. Every call site goes through this: on failure the previous
+ * plan/prefs stay untouched and the user gets a readable planError.
+ */
+function tryGenerate(prefs: Prefs, storeId: string, seed: number): WeekPlan | null {
+  try {
+    return generatePlan(prefs, realCostFn(storeId), seed);
+  } catch (e) {
+    state = {
+      ...state,
+      planError: e instanceof Error ? e.message : 'could not build a plan for these preferences',
+    };
+    return null;
+  }
+}
+
 export function completeOnboarding(storeId: string, prefs: Prefs) {
-  state = {
-    ...state,
-    onboarded: true,
-    storeId,
-    prefs,
-    plan: generatePlan(prefs, realCostFn(storeId), state.seed),
-    checked: {},
-  };
+  const plan = tryGenerate(prefs, storeId, state.seed);
+  if (!plan) {
+    // stay in onboarding — the wizard shows planError next to the filters
+    emit();
+    return;
+  }
+  state = { ...state, onboarded: true, storeId, prefs, plan, checked: {}, planError: null };
   emit();
 }
 
 export function regeneratePlan() {
   if (!state.onboarded) return;
   const seed = state.seed + 1;
-  state = {
-    ...state,
-    seed,
-    plan: generatePlan(state.prefs, realCostFn(state.storeId), seed),
-    checked: {},
-  };
+  const plan = tryGenerate(state.prefs, state.storeId, seed);
+  if (!plan) {
+    emit();
+    return;
+  }
+  state = { ...state, seed, plan, checked: {}, planError: null };
   emit();
 }
 
 export function swapSlot(day: number, slot: MealType) {
   if (!state.plan) return;
+  // swapCount increments per tap and feeds the rng seed — without it the
+  // seed was constant per slot, so repeated swaps walked the identical
+  // candidate sequence and ping-ponged between two recipes forever
+  const swapCount = state.swapCount + 1;
   state = {
     ...state,
-    plan: swapMeal(state.plan, day, slot, state.prefs, state.seed + day),
+    swapCount,
+    plan: swapMeal(state.plan, day, slot, state.prefs, state.seed + day + swapCount),
   };
   emit();
 }
@@ -159,12 +190,14 @@ export function setStore(storeId: string) {
 
 export function updatePrefs(patch: Partial<Prefs>) {
   const prefs = { ...state.prefs, ...patch };
-  state = {
-    ...state,
-    prefs,
-    plan: generatePlan(prefs, realCostFn(state.storeId), state.seed),
-    checked: {},
-  };
+  const plan = tryGenerate(prefs, state.storeId, state.seed);
+  if (!plan) {
+    // the new filter combination is impossible — prefs stay as they were,
+    // so the toggle the user just flipped visibly snaps back off
+    emit();
+    return;
+  }
+  state = { ...state, prefs, plan, checked: {}, planError: null };
   emit();
 }
 

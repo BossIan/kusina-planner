@@ -3,6 +3,13 @@
  * Puregold-level everyday retail. Store comparison is applied as category
  * multipliers on top of these (see stores.ts).
  *
+ * Anchoring: items covered by the PSA OpenSTAT retail series are aligned
+ * to the October-2026 national averages — the offline fallback is the last
+ * official baseline, not a guess. Branded/packaged goods (cans, packs,
+ * condiments) are hand-priced at supermarket shelf level as of the same
+ * month; the CPI layer in pricefeed.ts ages those forward and depends on
+ * that anchoring — re-baseline them only together with CPI_BASE.
+ *
  * Base units: 'kg' priced per kilo, 'piece' priced per piece, 'liter' per
  * liter, 'pack'/'can'/'bundle' priced per unit as labeled. Recipe quantities
  * and grocery aggregation both work in these base units, so combining
@@ -24,12 +31,12 @@ export interface IngredientDef {
 
 export const INGREDIENTS: IngredientDef[] = [
   // ── pantry staples ─────────────────────────────────────────────
-  { id: 'rice', name: 'Rice (regular milled)', category: 'pantry', unit: 'kg', price: 42, packNote: 'sold per kilo or 5/10/25 kg sacks' },
+  { id: 'rice', name: 'Rice (regular milled)', category: 'pantry', unit: 'kg', price: 50, packNote: 'sold per kilo or 5/10/25 kg sacks' },
   { id: 'pancit-bihon', name: 'Pancit bihon (rice sticks)', category: 'pantry', unit: 'pack', price: 32, packNote: '227 g pack' },
   { id: 'pancit-canton', name: 'Pancit canton (flour sticks)', category: 'pantry', unit: 'pack', price: 30, packNote: '227 g pack' },
   { id: 'misua', name: 'Misua noodles', category: 'pantry', unit: 'pack', price: 24, packNote: '160 g pack' },
   { id: 'macaroni', name: 'Elbow macaroni', category: 'pantry', unit: 'pack', price: 38, packNote: '400 g pack' },
-  { id: 'munggo', name: 'Munggo (mung beans)', category: 'pantry', unit: 'kg', price: 130, packNote: 'sold per kilo, ¼–½ kg typical' },
+  { id: 'munggo', name: 'Munggo (mung beans)', category: 'pantry', unit: 'kg', price: 125, packNote: 'sold per kilo, ¼–½ kg typical' },
   { id: 'sticky-rice', name: 'Malagkit (glutinous rice)', category: 'pantry', unit: 'kg', price: 60 },
   { id: 'cocoa-tablea', name: 'Tablea / cocoa powder', category: 'pantry', unit: 'pack', price: 55, packNote: '200 g' },
   { id: 'sugar', name: 'Sugar', category: 'pantry', unit: 'kg', price: 78 },
@@ -63,32 +70,32 @@ export const INGREDIENTS: IngredientDef[] = [
   { id: 'banana-ketchup', name: 'Banana ketchup', category: 'condiments', unit: 'pack', price: 32, packNote: '320 g' },
   { id: 'oyster-sauce', name: 'Oyster sauce', category: 'condiments', unit: 'pack', price: 45, packNote: '255 g' },
   { id: 'peanut-butter', name: 'Peanut butter', category: 'condiments', unit: 'pack', price: 78, packNote: '340 g' },
-  { id: 'calamansi', name: 'Calamansi', category: 'produce', unit: 'kg', price: 80, packNote: '¼ kg is plenty' },
+  { id: 'calamansi', name: 'Calamansi', category: 'produce', unit: 'kg', price: 82, packNote: '¼ kg is plenty' },
 
   // ── meat ───────────────────────────────────────────────────────
-  { id: 'chicken-whole', name: 'Whole chicken', category: 'meat', unit: 'kg', price: 190 },
-  { id: 'chicken-breast', name: 'Chicken breast fillet', category: 'meat', unit: 'kg', price: 240 },
-  { id: 'chicken-thigh', name: 'Chicken thigh/leg quarters', category: 'meat', unit: 'kg', price: 210 },
-  { id: 'pork-liempo', name: 'Pork liempo (belly)', category: 'meat', unit: 'kg', price: 350 },
-  { id: 'pork-kasim', name: 'Pork kasim (shoulder)', category: 'meat', unit: 'kg', price: 310 },
+  { id: 'chicken-whole', name: 'Whole chicken', category: 'meat', unit: 'kg', price: 213 },
+  { id: 'chicken-breast', name: 'Chicken breast fillet', category: 'meat', unit: 'kg', price: 223 },
+  { id: 'chicken-thigh', name: 'Chicken thigh/leg quarters', category: 'meat', unit: 'kg', price: 204 },
+  { id: 'pork-liempo', name: 'Pork liempo (belly)', category: 'meat', unit: 'kg', price: 332 },
+  { id: 'pork-kasim', name: 'Pork kasim (shoulder)', category: 'meat', unit: 'kg', price: 316 },
   { id: 'ground-pork', name: 'Ground pork', category: 'meat', unit: 'kg', price: 320 },
   { id: 'ground-beef', name: 'Ground beef', category: 'meat', unit: 'kg', price: 420 },
-  { id: 'beef-stew', name: 'Beef for stewing (batangas cut)', category: 'meat', unit: 'kg', price: 480 },
-  { id: 'pork-chop', name: 'Pork chops', category: 'meat', unit: 'kg', price: 330 },
+  { id: 'beef-stew', name: 'Beef for stewing (batangas cut)', category: 'meat', unit: 'kg', price: 375 },
+  { id: 'pork-chop', name: 'Pork chops', category: 'meat', unit: 'kg', price: 304 },
   { id: 'tapa-beef', name: 'Beef tapa (marinated)', category: 'meat', unit: 'kg', price: 460, packNote: 'or make from beef sirloin' },
   { id: 'longganisa', name: 'Longganisa', category: 'meat', unit: 'kg', price: 320, packNote: 'vigan/lucban style' },
   { id: 'tocino', name: 'Tocino', category: 'meat', unit: 'kg', price: 330 },
   { id: 'hotdog', name: 'Hotdogs', category: 'meat', unit: 'pack', price: 95, packNote: '250 g, 6 pcs' },
 
   // ── seafood ────────────────────────────────────────────────────
-  { id: 'bangus', name: 'Bangus (milkfish)', category: 'seafood', unit: 'kg', price: 220 },
-  { id: 'tilapia', name: 'Tilapia', category: 'seafood', unit: 'kg', price: 160 },
-  { id: 'galunggong', name: 'Galunggong (mackerel scad)', category: 'seafood', unit: 'kg', price: 180 },
-  { id: 'hipon', name: 'Hipon (shrimp)', category: 'seafood', unit: 'kg', price: 480 },
-  { id: 'pusit', name: 'Pusit (squid)', category: 'seafood', unit: 'kg', price: 380 },
+  { id: 'bangus', name: 'Bangus (milkfish)', category: 'seafood', unit: 'kg', price: 242 },
+  { id: 'tilapia', name: 'Tilapia', category: 'seafood', unit: 'kg', price: 183 },
+  { id: 'galunggong', name: 'Galunggong (mackerel scad)', category: 'seafood', unit: 'kg', price: 237 },
+  { id: 'hipon', name: 'Hipon (shrimp)', category: 'seafood', unit: 'kg', price: 398 },
+  { id: 'pusit', name: 'Pusit (squid)', category: 'seafood', unit: 'kg', price: 341 },
 
   // ── dairy & eggs ───────────────────────────────────────────────
-  { id: 'eggs', name: 'Eggs', category: 'dairy-eggs', unit: 'piece', price: 8, packNote: '~₱96/dozen' },
+  { id: 'eggs', name: 'Eggs', category: 'dairy-eggs', unit: 'piece', price: 9, packNote: '~₱108/dozen' },
   { id: 'margarine', name: 'Margarine/butter', category: 'dairy-eggs', unit: 'pack', price: 60, packNote: '200 g' },
   { id: 'cheese', name: 'Cheese (edam/queso de bola style)', category: 'dairy-eggs', unit: 'pack', price: 95, packNote: '165 g block' },
 
@@ -96,36 +103,36 @@ export const INGREDIENTS: IngredientDef[] = [
   { id: 'pandesal', name: 'Pandesal', category: 'bread', unit: 'piece', price: 4, packNote: 'per piece, bags of 10' },
 
   // ── produce: aromatics ─────────────────────────────────────────
-  { id: 'garlic', name: 'Bawang (garlic)', category: 'produce', unit: 'kg', price: 180, packNote: 'a head ≈ 50 g' },
-  { id: 'onion', name: 'Sibuyas (onion)', category: 'produce', unit: 'kg', price: 140 },
-  { id: 'red-onion', name: 'Red onion / shallots', category: 'produce', unit: 'kg', price: 150 },
-  { id: 'ginger', name: 'Luya (ginger)', category: 'produce', unit: 'kg', price: 120, packNote: 'a thumb ≈ 30 g' },
-  { id: 'tomato', name: 'Kamatis (tomato)', category: 'produce', unit: 'kg', price: 100 },
+  { id: 'garlic', name: 'Bawang (garlic)', category: 'produce', unit: 'kg', price: 153, packNote: 'a head ≈ 50 g' },
+  { id: 'onion', name: 'Sibuyas (onion)', category: 'produce', unit: 'kg', price: 161 },
+  { id: 'red-onion', name: 'Red onion / shallots', category: 'produce', unit: 'kg', price: 143 },
+  { id: 'ginger', name: 'Luya (ginger)', category: 'produce', unit: 'kg', price: 151, packNote: 'a thumb ≈ 30 g' },
+  { id: 'tomato', name: 'Kamatis (tomato)', category: 'produce', unit: 'kg', price: 109 },
   { id: 'scallion', name: 'Green onions', category: 'produce', unit: 'bundle', price: 25 },
 
   // ── produce: vegetables ────────────────────────────────────────
   { id: 'kangkong', name: 'Kangkong (water spinach)', category: 'produce', unit: 'bundle', price: 20 },
   { id: 'pechay', name: 'Pechay (bok choy)', category: 'produce', unit: 'bundle', price: 35 },
   { id: 'malunggay', name: 'Malunggay (moringa)', category: 'produce', unit: 'bundle', price: 18 },
-  { id: 'talong', name: 'Talong (eggplant)', category: 'produce', unit: 'kg', price: 70 },
-  { id: 'ampalaya', name: 'Ampalaya (bitter melon)', category: 'produce', unit: 'kg', price: 90 },
-  { id: 'sitaw', name: 'Sitaw (string beans)', category: 'produce', unit: 'kg', price: 70 },
+  { id: 'talong', name: 'Talong (eggplant)', category: 'produce', unit: 'kg', price: 96 },
+  { id: 'ampalaya', name: 'Ampalaya (bitter melon)', category: 'produce', unit: 'kg', price: 115 },
+  { id: 'sitaw', name: 'Sitaw (string beans)', category: 'produce', unit: 'kg', price: 112 },
   { id: 'kalabasa', name: 'Kalabasa (squash)', category: 'produce', unit: 'kg', price: 50 },
-  { id: 'sayote', name: 'Sayote (chayote)', category: 'produce', unit: 'kg', price: 50 },
+  { id: 'sayote', name: 'Sayote (chayote)', category: 'produce', unit: 'kg', price: 71 },
   { id: 'upo', name: 'Upo (bottle gourd)', category: 'produce', unit: 'kg', price: 55 },
-  { id: 'green-papaya', name: 'Green papaya', category: 'produce', unit: 'kg', price: 55 },
-  { id: 'labanos', name: 'Labanos (radish)', category: 'produce', unit: 'kg', price: 60 },
-  { id: 'potato', name: 'Patatas (potato)', category: 'produce', unit: 'kg', price: 110 },
-  { id: 'carrot', name: 'Carrots', category: 'produce', unit: 'kg', price: 90 },
-  { id: 'cabbage', name: 'Repolyo (cabbage)', category: 'produce', unit: 'kg', price: 70 },
-  { id: 'baguio-beans', name: 'Baguio beans (green beans)', category: 'produce', unit: 'kg', price: 100 },
+  { id: 'green-papaya', name: 'Green papaya', category: 'produce', unit: 'kg', price: 61 },
+  { id: 'labanos', name: 'Labanos (radish)', category: 'produce', unit: 'kg', price: 131 },
+  { id: 'potato', name: 'Patatas (potato)', category: 'produce', unit: 'kg', price: 152 },
+  { id: 'carrot', name: 'Carrots', category: 'produce', unit: 'kg', price: 130 },
+  { id: 'cabbage', name: 'Repolyo (cabbage)', category: 'produce', unit: 'kg', price: 138 },
+  { id: 'baguio-beans', name: 'Baguio beans (green beans)', category: 'produce', unit: 'kg', price: 157 },
   { id: 'bell-pepper', name: 'Bell pepper', category: 'produce', unit: 'kg', price: 160 },
-  { id: 'gabi', name: 'Gabi (taro)', category: 'produce', unit: 'kg', price: 65 },
-  { id: 'okra', name: 'Okra', category: 'produce', unit: 'kg', price: 80 },
+  { id: 'gabi', name: 'Gabi (taro)', category: 'produce', unit: 'kg', price: 72 },
+  { id: 'okra', name: 'Okra', category: 'produce', unit: 'kg', price: 101 },
   { id: 'sili-green', name: 'Siling haba (long chili)', category: 'produce', unit: 'kg', price: 140, packNote: 'a few pieces at a time' },
   { id: 'tofu', name: 'Tokwa (tofu)', category: 'produce', unit: 'pack', price: 35, packNote: '250 g block' },
   { id: 'togue', name: 'Togue (mung bean sprouts)', category: 'produce', unit: 'kg', price: 60, packNote: '¼ kg is a lot' },
-  { id: 'banana-saba', name: 'Saba banana (plantain)', category: 'produce', unit: 'kg', price: 65 },
+  { id: 'banana-saba', name: 'Saba banana (plantain)', category: 'produce', unit: 'kg', price: 52 },
   { id: 'lemon', name: 'Lemon', category: 'produce', unit: 'piece', price: 20 },
 ];
 

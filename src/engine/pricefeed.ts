@@ -166,6 +166,25 @@ const PSA_PROXIES: Record<string, string> = {
   'ground-beef': 'FRESH BEEF, PURE MEAT, 1 KG',
 };
 
+/**
+ * PSA quotes every vegetable per KILO, but wet markets sell leafy greens
+ * by the bundle (tali) — and so does this app. Applying the per-kilo price
+ * to a per-bundle unit overcosted these ingredients 2.5–7× (found in the
+ * full-system review: a ₱69/kg kangkong price landed on a ₱20/bundle unit).
+ *
+ * The factors are implied bundle weights in kg, calibrated from two
+ * independent observations — the hand-authored per-bundle reference prices
+ * (real market knowledge) ÷ the PSA Oct-2026 per-kilo series. The leafy
+ * bundle factors cluster tightly around 0.28 kg, which is exactly what a
+ * wet-market tali weighs — the calibration is consistent, not circular.
+ */
+const KG_PER_UNIT: Record<string, number> = {
+  kangkong: 0.3,
+  malunggay: 0.27,
+  pechay: 0.29,
+  scallion: 0.14,
+};
+
 /* ── CPI subgroup indexation ──────────────────────────────────────
  * For ingredients nobody publishes peso prices for (branded/packaged
  * goods), age the bundled reference price forward by the official CPI
@@ -403,7 +422,10 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
         if (prices[id]) continue;
         const hit = newest.get(label);
         if (hit) {
-          prices[id] = Math.round(hit.price * 100) / 100;
+          // convert per-kilo PSA prices into the ingredient's own base unit
+          // (bundle for leafy greens — see KG_PER_UNIT); kg/piece pass through
+          const unitFactor = KG_PER_UNIT[id] ?? 1;
+          prices[id] = Math.round(hit.price * unitFactor * 100) / 100;
           sources[id] = 'psa';
           if (hit.ts > bestTs) {
             bestTs = hit.ts;
@@ -473,14 +495,18 @@ async function fetchCpiFactors(timeoutMs?: number): Promise<{ factors: Map<strin
   if (!geoCode) throw new Error('cpi geolocation missing');
 
   const yearVals = vars.Year.values;
+  // the base year MUST be in the window or no factor can ever be computed —
+  // a bare slice(-2) silently drops October 2026 once 2028 data publishes,
+  // which would have killed the whole CPI layer with no error at all
   const lastYears = yearVals.slice(-2);
+  const years = lastYears.includes(CPI_BASE.year) ? lastYears : [...lastYears, CPI_BASE.year];
   const periodVals = vars.Period.values.filter((_: string, i: number) => i < 12); // skip annual average
 
   const query = {
     query: [
       { code: 'Geolocation', selection: { filter: 'item', values: [geoCode] } },
       { code: 'Commodity Description', selection: { filter: 'item', values: [...CPI_GROUPS] } },
-      { code: 'Year', selection: { filter: 'item', values: lastYears } },
+      { code: 'Year', selection: { filter: 'item', values: years } },
       { code: 'Period', selection: { filter: 'item', values: periodVals } },
     ],
     response: { format: 'json' },

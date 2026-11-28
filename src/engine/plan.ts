@@ -32,7 +32,11 @@ export interface Prefs {
 
 export const DEFAULT_PREFS: Prefs = {
   householdSize: 4,
-  weeklyBudget: 2500,
+  // ₱3,500 for 4 ≈ ₱875/person/week — the honest comfortable level at PSA
+  // Oct-2026 prices. The austere floor is ~₱725/person; the old ₱2,500
+  // default (₱625/person) sat below it, so every new user's first plan
+  // opened over budget — the app's core promise broken on first use.
+  weeklyBudget: 3500,
   diets: { noPork: false, noBeef: false, vegetarian: false },
   allergens: [],
   leftovers: true,
@@ -176,8 +180,13 @@ function generatePlanOnce(prefs: Prefs, cost: CostFn, seed: number): WeekPlan {
   const lunchDinners = RECIPES.filter(
     (r) => (r.mealTypes.includes('lunch') || r.mealTypes.includes('dinner')) && recipeAllowed(r, prefs),
   );
-  if (breakfasts.length === 0 || lunchDinners.length < 7) {
-    throw new Error('not enough eligible recipes for these preferences');
+  // Only truly empty pools are impossible. Repetition is fully supported
+  // downstream (the fresh/pool fallback), so a small pool means a repetitive
+  // week — honest, because that IS what these restrictions imply. The old
+  // floor of 7 ulam crashed real-world combos (vegetarian + egg allergy +
+  // seafood = 4 eligible ulam) hard enough to kill the app.
+  if (breakfasts.length === 0 || lunchDinners.length === 0) {
+    throw new Error('no eligible recipes for these preferences — loosen a diet or allergy filter');
   }
 
   const pick = <T,>(arr: T[]): T => arr[Math.floor(rand() * arr.length)];
@@ -186,7 +195,7 @@ function generatePlanOnce(prefs: Prefs, cost: CostFn, seed: number): WeekPlan {
   const usedRecipes = new Set<string>();
   let lastProtein: string | null = null;
 
-  const pickUlam = (forDay: number, slot: 'lunch' | 'dinner'): Recipe => {
+  const pickUlam = (): Recipe => {
     // prefer unused recipes and a protein different from the previous pick
     const fresh = lunchDinners.filter((r) => !usedRecipes.has(r.id));
     const pool = fresh.length > 0 ? fresh : lunchDinners;
@@ -200,7 +209,7 @@ function generatePlanOnce(prefs: Prefs, cost: CostFn, seed: number): WeekPlan {
     const freshBreakfasts = breakfasts.filter((r) => !usedRecipes.has(r.id));
     const b = pick(freshBreakfasts.length > 0 ? freshBreakfasts : breakfasts);
     usedRecipes.add(b.id);
-    const dinner = pickUlam(day, 'dinner');
+    const dinner = pickUlam();
     usedRecipes.add(dinner.id);
 
     let lunch: PlannedMeal;
@@ -216,7 +225,7 @@ function generatePlanOnce(prefs: Prefs, cost: CostFn, seed: number): WeekPlan {
       lunch = { recipeId: prevRecipe.id, isLeftover: true, leftoverOf: day - 1 };
       usedRecipes.add('__leftover__' + prevRecipe.id);
     } else {
-      const lu = pickUlam(day, 'lunch');
+      const lu = pickUlam();
       usedRecipes.add(lu.id);
       lunch = { recipeId: lu.id, isLeftover: false };
       lastProtein = lu.protein;
@@ -265,10 +274,24 @@ export function estimateWeekCost(plan: WeekPlan, prefs: Prefs, cost: CostFn): nu
       const mult = slot === 'dinner' ? scaleDinner : 1;
       total += cost.recipeCost(r, prefs.householdSize) * mult;
     }
-    const riceMeals = 2 + (isRiceBreakfast(d.breakfast.recipeId) ? 1 : 0);
-    total += cost.riceCostPerMeal(prefs.householdSize) * riceMeals;
+    total += cost.riceCostPerMeal(prefs.householdSize) * riceMealsForDay(d);
   }
   return total;
+}
+
+/**
+ * Rice pairings for one day: lunch and dinner get staple rice unless the
+ * dish IS the carb (pancit — nobody spoons rice next to noodles), plus
+ * silog breakfasts. Leftover lunches inherit the dinner dish, so the
+ * recipe lookup resolves correctly through the meal's recipeId either way.
+ */
+export function riceMealsForDay(d: DayPlan): number {
+  let n = isRiceBreakfast(d.breakfast.recipeId) ? 1 : 0;
+  for (const slot of ['lunch', 'dinner'] as const) {
+    const r = RECIPES.find((x) => x.id === d[slot].recipeId);
+    if (r && !r.noRice) n += 1;
+  }
+  return n;
 }
 
 /** true when day+1's lunch is the leftover of this day's dinner */
@@ -293,7 +316,6 @@ function replaceSlot(plan: WeekPlan, dayIdx: number, slot: MealType, newRecipeId
   plan.days[dayIdx][slot] = { recipeId: newRecipeId, isLeftover: false };
 
   if (slot === 'dinner' && hasLeftoverDependent(plan, dayIdx)) {
-    const nextLunch = plan.days[dayIdx + 1].lunch;
     const replacement = RECIPES.find((r) => r.id === newRecipeId);
     if (replacement?.bigBatch) {
       plan.days[dayIdx + 1].lunch = { recipeId: newRecipeId, isLeftover: true, leftoverOf: dayIdx };
@@ -304,7 +326,6 @@ function replaceSlot(plan: WeekPlan, dayIdx: number, slot: MealType, newRecipeId
       const fresh = pool[Math.floor(rand() * pool.length)];
       plan.days[dayIdx + 1].lunch = { recipeId: fresh.id, isLeftover: false };
     }
-    void nextLunch;
   }
   plan.cookCounts = countCooks(plan.days);
 }

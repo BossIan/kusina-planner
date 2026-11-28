@@ -45,14 +45,14 @@ function mockFetch(bom: boolean) {
 }
 
 describe('pricefeed', () => {
-  const originalFetch = global.fetch;
+  const originalFetch = globalThis.fetch;
   afterEach(() => {
-    global.fetch = originalFetch;
+    globalThis.fetch = originalFetch;
     jest.restoreAllMocks();
   });
 
   it('parses BOM-prefixed POST responses (the on-device failure)', async () => {
-    global.fetch = mockFetch(true) as any;
+    globalThis.fetch = mockFetch(true) as any;
     const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0 });
     expect(result.ok).toBe(true);
     expect(result.prices.rice).toBeCloseTo(49.9, 2);
@@ -60,14 +60,14 @@ describe('pricefeed', () => {
   });
 
   it('picks the newest month, not the first', async () => {
-    global.fetch = mockFetch(false) as any;
+    globalThis.fetch = mockFetch(false) as any;
     const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0 });
     // October 2026 (49.90) is newer than January 2025 (41.50)
     expect(result.prices.rice).toBeCloseTo(49.9, 2);
   });
 
   it('fails friendly on HTML error pages, not with a raw parse error', async () => {
-    global.fetch = jest.fn(async () => ({
+    globalThis.fetch = jest.fn(async () => ({
       ok: true,
       status: 200,
       text: async () => '<!DOCTYPE html><html>maintenance</html>',
@@ -77,4 +77,19 @@ describe('pricefeed', () => {
     expect(result.error).toMatch(/non-JSON|down|blocking/);
     expect(result.error).not.toMatch(/JSON Parse|Unexpected token/);
   });
+
+  it('times out a hung request instead of wedging forever', async () => {
+    // a black-holed connection never settles — the Promise.race timeout
+    // must fire regardless. Regression test for the 0ms paren slip that
+    // microtask-fast mocks could not catch.
+    globalThis.fetch = jest.fn(() => new Promise(() => {})) as any; // never resolves
+    const start = Date.now();
+    const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0, timeoutMs: 60 });
+    const elapsed = Date.now() - start;
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/timed out/);
+    // 10 tables x 2 attempts x ~60ms — bounded, and crucially: it ENDS
+    expect(elapsed).toBeLessThan(5000);
+  }, 10000);
+
 });

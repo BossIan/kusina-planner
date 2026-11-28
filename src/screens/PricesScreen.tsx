@@ -87,11 +87,7 @@ export default function PricesScreen() {
           </Text>
         ) : null}
         <View style={{ flexDirection: 'row', marginTop: spacing(3), alignItems: 'center' }}>
-          <Button
-            label={state.priceUpdating ? 'Updating…' : 'Update prices online'}
-            onPress={() => updatePricesOnline()}
-            testID="update-prices-online"
-          />
+          <UpdateButton />
           {feed ? (
             <View style={{ marginLeft: spacing(3) }}>
               <Button small kind="ghost" label="Use reference prices" onPress={clearPriceFeed} testID="clear-feed" />
@@ -144,6 +140,24 @@ export default function PricesScreen() {
       ))}
     </ScrollView>
   );
+}
+
+/**
+ * The manual update button carries its OWN busy state — never the global
+ * priceUpdating flag. The background auto-update fires on every launch
+ * until a feed lands; if it hangs on a bad network, a shared flag would
+ * wedge the button in "Updating…" for the whole session — the button
+ * looks gone because it can never be pressed again.
+ */
+function UpdateButton() {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    await updatePricesOnline();
+    setBusy(false);
+  };
+  return <Button label={busy ? 'Updating…' : 'Update prices online'} onPress={run} testID="update-prices-online" />;
 }
 
 function PriceRow({

@@ -135,15 +135,22 @@ interface PxMeta {
   variables: { code: string; values: string[]; valueTexts: string[] }[];
 }
 
-async function fetchJson(url: string, init?: RequestInit, timeoutMs = 15000): Promise<any> {
+async function fetchJson(url: string, init?: RequestInit, timeoutMs = 12000): Promise<any> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-      headers: { 'User-Agent': UA, ...(init?.headers ?? {}) },
-    });
+    // Promise.race, not just AbortController: an aborted fetch is not
+    // guaranteed to settle on every RN version/network state — a black-holed
+    // connection could wedge the caller forever (and with it the updating
+    // flag). The race ALWAYS settles; the abort is just socket cleanup.
+    const res = await Promise.race([
+      fetch(url, {
+        ...init,
+        signal: controller.signal,
+        headers: { 'User-Agent': UA, ...(init?.headers ?? {}) },
+      }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('request timed out — server unreachable')), timeoutMs)),
+    ]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     // parse manually: PSA POST responses carry a UTF-8 BOM. Browsers strip
     // it inside response.json() per the fetch spec — React Native does NOT,
@@ -165,7 +172,7 @@ async function fetchJson(url: string, init?: RequestInit, timeoutMs = 15000): Pr
  * Per table: one metadata GET + one data POST (all commodities, national
  * level, latest two years). Latest non-null month wins per commodity.
  */
-export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?: number } = {}): Promise<FeedResult> {
+export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?: number; timeoutMs?: number } = {}): Promise<FeedResult> {
   const pacingMs = opts.pacingMs ?? 400;
   const retryDelayMs = opts.retryDelayMs ?? 800;
   const prices: PriceOverrides = {};
@@ -184,7 +191,7 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
     firstTable = false;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-      const meta: PxMeta = await fetchJson(`${API}/${table}`);
+      const meta: PxMeta = await fetchJson(`${API}/${table}`, undefined, opts.timeoutMs);
       const vars = Object.fromEntries(meta.variables.map((v) => [v.code, v]));
       if (!vars.Geolocation?.values.includes('000000000')) throw new Error('national geolocation missing');
 
@@ -202,14 +209,18 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
         response: { format: 'json' },
       };
 
-      const data = await fetchJson(`${API}/${table}`, {
-        method: 'POST',
-        // text/plain is a CORS-safelisted content type: no preflight, so
-        // browser builds can query the API too — the server parses the
-        // JSON body regardless. Verified against the live API.
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-        body: JSON.stringify(query),
-      });
+      const data = await fetchJson(
+        `${API}/${table}`,
+        {
+          method: 'POST',
+          // text/plain is a CORS-safelisted content type: no preflight, so
+          // browser builds can query the API too — the server parses the
+          // JSON body regardless. Verified against the live API.
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          body: JSON.stringify(query),
+        },
+        opts.timeoutMs,
+      );
 
       const columns: string[] = (data.columns ?? []).map((c: any) => c.code);
       const rows: { key: string[]; values: (string | null)[] }[] = data.data ?? [];

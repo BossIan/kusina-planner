@@ -195,7 +195,10 @@ export function clearPriceOverrides() {
  * keep their swaps); regenerating re-plans against the new prices.
  */
 export async function updatePricesOnline(): Promise<boolean> {
-  if (state.priceUpdating) return false;
+  // no lockout guard on purpose: the background auto-update fires on every
+  // launch until a feed lands — if it wedged the flag (a hung fetch on a
+  // flaky network), the manual button would be dead for the whole session.
+  // Concurrent runs are harmless: they fetch the same data, last write wins.
   state = { ...state, priceUpdating: true, priceUpdateError: null };
   emit();
   try {

@@ -1,12 +1,14 @@
 /**
- * Prices — two layers of truth.
+ * Prices — three layers of truth.
  *
- * ONLINE: the app pulls monthly average retail prices straight from the
- * Philippine Statistics Authority's OpenSTAT API — official government
- * data, no key, no middleman. Covers the fresh core (rice, gulay, meat,
- * chicken, eggs, fish); packaged goods aren't tracked by PSA and keep
- * reference prices. Honest limit: these are national monthly averages
- * published with a lag — a real baseline, not today&rsquo;s shelf tag.
+ * ONLINE: the app pulls monthly data straight from the Philippine
+ * Statistics Authority's OpenSTAT API — official government data, no key,
+ * no middleman. Fresh goods (rice, gulay, meat, chicken, eggs, fish) get
+ * real market-average peso prices; packaged goods get their reference
+ * price aged forward by the official CPI subgroup index, because no
+ * machine-readable branded-price feed exists anywhere in PH government
+ * data. Honest limit: national monthly averages and index adjustments —
+ * a real baseline, not today&rsquo;s shelf tag.
  *
  * MANUAL: the user knows their store better than any dataset. Any price
  * can be corrected by hand; manual corrections sit on top of feed prices,
@@ -67,14 +69,18 @@ export default function PricesScreen() {
       <Card>
         <Text style={typeScale.h3}>Online price update</Text>
         <Text style={[typeScale.small, { marginTop: spacing(1) }]}>
-          Pulls the latest monthly average retail prices from the Philippine Statistics Authority (OpenSTAT) —
-          official government data covering rice, gulay, meat, chicken, eggs and fish. Canned and branded goods
-          are not tracked by PSA and keep their reference prices.
+          Pulls the latest monthly data from the Philippine Statistics Authority (OpenSTAT) — official
+          government data. Fresh goods get real market prices; canned and branded goods get their reference
+          price aged by the official inflation index, since no public feed tracks brands.
         </Text>
         {feed ? (
           <Text style={[typeScale.small, { marginTop: spacing(2), color: colors.peso, fontWeight: '700' }]}>
-            {feedCount} prices from PSA data · {feed.period} · fetched{' '}
+            {feedCount} prices live · {feed.period} · fetched{' '}
             {new Date(feed.updatedAt).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}
+            {`\n${Object.values(feed.sources ?? {}).filter((s) => s === 'psa' || s === 'psa-proxy').length} market prices`}
+            {Object.values(feed.sources ?? {}).filter((s) => s === 'cpi').length > 0
+              ? ` · ${Object.values(feed.sources ?? {}).filter((s) => s === 'cpi').length} CPI-adjusted`
+              : ''}
           </Text>
         ) : (
           <Text style={[typeScale.small, { marginTop: spacing(2), color: colors.inkSoft }]}>
@@ -133,6 +139,7 @@ export default function PricesScreen() {
                 manual={state.priceOverrides[ing.id]}
                 feedPrice={feed?.prices[ing.id]}
                 feedPeriod={feed?.period}
+                feedSource={feed?.sources?.[ing.id]}
               />
             ))}
           </Card>
@@ -165,18 +172,30 @@ function PriceRow({
   manual,
   feedPrice,
   feedPeriod,
+  feedSource,
 }: {
   ing: IngredientDef;
   manual?: number;
   feedPrice?: number;
   feedPeriod?: string;
+  feedSource?: 'psa' | 'psa-proxy' | 'cpi';
 }) {
   const [text, setText] = useState<string | null>(null);
-  // layering: manual correction > PSA feed > bundled reference
+  // layering: manual correction > PSA/CPI feed > bundled reference
   const baseline = manual ?? feedPrice ?? ing.price;
   const shown = text ?? String(baseline);
   const isManual = manual !== undefined;
-  const provenance = isManual ? 'manual' : feedPrice !== undefined ? `PSA ${feedPeriod ?? ''}`.trim() : 'reference';
+  // feeds persisted before the sources field lack it — they were all psa
+  const source = feedSource ?? (feedPrice !== undefined ? 'psa' : undefined);
+  const provenance = isManual
+    ? 'manual'
+    : feedPrice !== undefined
+      ? source === 'cpi'
+        ? `reference × CPI thru ${feedPeriod ?? ''}`.trim()
+        : source === 'psa-proxy'
+          ? `PSA ${feedPeriod ?? ''} · nearest cut`.trim()
+          : `PSA ${feedPeriod ?? ''}`.trim()
+      : 'reference';
 
   const commit = () => {
     if (text === null) return;

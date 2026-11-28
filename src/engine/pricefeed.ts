@@ -1,17 +1,33 @@
 /**
  * Online price updates — the real thing, zero infrastructure.
  *
- * The Philippine Statistics Authority publishes monthly average retail
- * prices through OpenSTAT's PXWeb API — public, no key, CC-BY government
- * data. The app queries it directly: no scraping, no server of ours,
- * nothing to host. Coverage: the fresh-food core — rice, vegetables,
- * pork, beef, chicken, eggs, fish, shrimp, squid. Not covered: branded
- * packaged goods (spam, corned beef…) — PSA doesn't track brands;
- * those keep reference prices.
+ * The Philippine Statistics Authority publishes two monthly series through
+ * OpenSTAT's PXWeb API — public, no key, CC-BY government data. The app
+ * queries it directly: no scraping, no server of ours, nothing to host.
+ *
+ * Two layers, in precedence order:
+ *
+ *  1. RETAIL PRICES (DB/2M/2018NEW) — actual peso-per-kilo market averages
+ *     for the fresh core: rice, vegetables, pork, beef, chicken, eggs,
+ *     fish, shrimp, squid. A few ingredients are priced as their nearest
+ *     cut (ground pork IS kasim ground — palengke grinds for free) and
+ *     are labeled as proxies in the UI.
+ *
+ *  2. CPI SUBGROUP INDEXATION (DB/2M/PI/CPI) — branded/packaged goods
+ *     (spam, canned sardines, soy sauce…) are tracked by NOBODY in
+ *     machine-readable form: PSA doesn't track brands, DTI e-Presyo is
+ *     dead infrastructure (TCP timeouts, Nov 2026), and no supermarket
+ *     has a public API. What DOES exist is the CPI at COICOP subgroup
+ *     level — "fish preparations", "vegetable oils", "salt, condiments
+ *     and sauces" — the official measure of how those prices actually
+ *     move. The bundled reference prices are anchored to a base month
+ *     and aged forward by their subgroup's index: statistically honest,
+ *     fully automatic, and labeled as what it is in the UI. Manual
+ *     corrections still win over everything.
  *
  * Honest limits, surfaced in the UI: prices are monthly NATIONAL AVERAGES
- * across outlets, published with a lag — a trend-accurate baseline,
- * not today's shelf tag at a specific store.
+ * or index-adjusted references, published with a lag — a trend-accurate
+ * baseline, not today's shelf tag at a specific store.
  *
  * Implementation notes, hard-won from probing the API:
  *  - the server 403s bot-ish user agents — always send our own
@@ -23,14 +39,20 @@
  */
 
 import type { PriceOverrides } from './grocery';
+import { INGREDIENTS } from '../data/ingredients';
 
 const API = 'https://openstat.psa.gov.ph/PXWeb/api/v1/en/DB/2M/2018NEW';
 const UA = 'neateat-ph/1.0 (+https://expo.dev)';
 
+/** how a feed price was derived — drives the provenance label in the UI */
+export type PriceSource = 'psa' | 'psa-proxy' | 'cpi';
+
 export interface FeedResult {
   ok: boolean;
-  /** ingredientId -> pesos per base unit (national monthly average) */
+  /** ingredientId -> pesos per base unit (national monthly average or CPI-adjusted) */
   prices: PriceOverrides;
+  /** ingredientId -> how its price was derived */
+  sources: Record<string, PriceSource>;
   /** human-readable data period, e.g. "October 2026" */
   period: string;
   /** how many ingredients got fresh prices */
@@ -97,6 +119,9 @@ const TABLES: { table: string; map: Record<string, string> }[] = [
     map: {
       'FRESH FRUIT, BANANA, SABA, MEDIUM, 1 KG': 'banana-saba',
       'CALAMANSI, LOOSE, 1 KG': 'calamansi',
+      // green papaya is the same fruit, unripe — sold for tinola at the
+      // same per-kilo price point as fresh papaya
+      'FRESH FRUIT, PAPAYA, MEDIUM, 1 KG': 'green-papaya',
     },
   },
   {
@@ -129,6 +154,112 @@ const TABLES: { table: string; map: Record<string, string> }[] = [
   },
 ];
 
+/**
+ * Ingredients priced as their nearest PSA cut rather than a direct label.
+ * ground pork IS kasim/pigue ground at the palengke for free; ground beef
+ * is lean pure-meat beef ground. The label must appear in a fetched table
+ * (the fetch pulls ALL commodities, so unmapped labels are available).
+ * Provenance is honestly 'psa-proxy' in the UI.
+ */
+const PSA_PROXIES: Record<string, string> = {
+  'ground-pork': 'FRESH PORK, KASIM, 1 KG',
+  'ground-beef': 'FRESH BEEF, PURE MEAT, 1 KG',
+};
+
+/* ── CPI subgroup indexation ──────────────────────────────────────
+ * For ingredients nobody publishes peso prices for (branded/packaged
+ * goods), age the bundled reference price forward by the official CPI
+ * subgroup index. Reference prices are authored as of the base month
+ * below — IF THEY ARE EVER RE-BASELINED, MOVE THE BASE. Factor starts
+ * at 1.0 by construction and drifts with real measured inflation.
+ */
+const CPI_API = 'https://openstat.psa.gov.ph/PXWeb/api/v1/en/DB/2M/PI/CPI/2018NEW';
+const CPI_TABLE = '0012M4ACP22.px';
+const CPI_BASE = { year: '2026', month: 'Oct' };
+const CPI_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** COICOP dimension codes in the CPI table -> what the subgroup covers */
+const CPI_GROUPS = [
+  '5', // rice
+  '8', // flour of cereals
+  '9', // bread and bakery products
+  '10', // breakfast cereals
+  '11', // macaroni, noodles, pasta products
+  '15', // meat, dried/salted/smoked
+  '17', // meat preparations
+  '21', // fish preparations
+  '23', // other seafood preparations
+  '26', // other milk and cream
+  '27', // non-animal milk
+  '28', // cheese
+  '33', // vegetable oils
+  '35', // margarine
+  '39', // citrus fruits, fresh
+  '44', // fruit and nut preparations
+  '47', // fruit-bearing vegetables, fresh
+  '48', // green leguminous vegetables, fresh
+  '51', // vegetable/tuber/pulse preparations
+  '53', // cane and beet sugar
+  '55', // nut butters and pastes
+  '56', // chocolate, cocoa products
+  '61', // salt, condiments and sauces
+  '62', // spices, culinary herbs and seeds
+] as const;
+
+/** ingredientId -> COICOP subgroup code. Only ingredients with NO direct
+ * or proxy retail coverage belong here — retail always wins. Assignments
+ * are best-fit: tomato sauce is a cooking base (vegetable preparations),
+ * patis is a condiment, canned gata is non-animal milk per COICOP. */
+const CPI_MAP: Record<string, string> = {
+  'sticky-rice': '5',
+  flour: '8',
+  cornstarch: '8',
+  pandesal: '9',
+  breadcrumbs: '9',
+  'lumpia-wrapper': '9',
+  oats: '10',
+  'pancit-bihon': '11',
+  'pancit-canton': '11',
+  misua: '11',
+  macaroni: '11',
+  'tapa-beef': '15',
+  tocino: '15',
+  longganisa: '15',
+  spam: '17',
+  'corned-beef': '17',
+  hotdog: '17',
+  'liver-spread': '17',
+  'sardines-canned': '21',
+  bagoong: '23',
+  'evap-milk': '26',
+  'coconut-milk': '27',
+  cheese: '28',
+  'cooking-oil': '33',
+  'annatto-oil': '33',
+  margarine: '35',
+  lemon: '39',
+  'pineapple-tidbits': '44',
+  'bell-pepper': '47',
+  'sili-green': '47',
+  togue: '48',
+  tofu: '51',
+  'green-peas-canned': '51',
+  'tomato-paste': '51',
+  'tomato-sauce': '51',
+  sugar: '53',
+  'peanut-butter': '55',
+  'cocoa-tablea': '56',
+  salt: '61',
+  'soy-sauce': '61',
+  vinegar: '61',
+  patis: '61',
+  'banana-ketchup': '61',
+  'oyster-sauce': '61',
+  'sinigang-mix': '61',
+  pepper: '62',
+  'curry-powder': '62',
+};
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 interface PxMeta {
@@ -138,6 +269,10 @@ interface PxMeta {
 async function fetchJson(url: string, init?: RequestInit, timeoutMs = 12000): Promise<any> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // the race-timeout timer must be captured and cleared: when fetch wins,
+  // a dangling timer otherwise holds the event loop open for the full
+  // timeout (leaked timers were force-killing the jest worker)
+  let raceTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     // Promise.race, not just AbortController: an aborted fetch is not
     // guaranteed to settle on every RN version/network state — a black-holed
@@ -149,7 +284,9 @@ async function fetchJson(url: string, init?: RequestInit, timeoutMs = 12000): Pr
         signal: controller.signal,
         headers: { 'User-Agent': UA, ...(init?.headers ?? {}) },
       }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('request timed out — server unreachable')), timeoutMs)),
+      new Promise<never>((_, reject) => {
+        raceTimer = setTimeout(() => reject(new Error('request timed out — server unreachable')), timeoutMs);
+      }),
     ]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     // parse manually: PSA POST responses carry a UTF-8 BOM. Browsers strip
@@ -164,6 +301,7 @@ async function fetchJson(url: string, init?: RequestInit, timeoutMs = 12000): Pr
     return JSON.parse(trimmed);
   } finally {
     clearTimeout(timer);
+    if (raceTimer) clearTimeout(raceTimer);
   }
 }
 
@@ -176,6 +314,9 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
   const pacingMs = opts.pacingMs ?? 400;
   const retryDelayMs = opts.retryDelayMs ?? 800;
   const prices: PriceOverrides = {};
+  const sources: Record<string, PriceSource> = {};
+  /** every observed commodity label across tables, for proxy lookups */
+  const commodityObs = new Map<string, { ts: number; price: number; period: string }>();
   let bestTs = -1;
   let bestPeriod = '';
   const errors: string[] = [];
@@ -235,11 +376,13 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
         return idx >= 0 ? vars[variable].valueTexts[idx] : '';
       };
 
-      // commodity label -> newest observation
+      // commodity label -> newest observation. ALL labels are kept, not
+      // just mapped ones — proxy ingredients price off unmapped labels
+      // (e.g. ground beef off FRESH BEEF, PURE MEAT).
       const newest = new Map<string, { ts: number; price: number; period: string }>();
       for (const row of rows) {
         const label = lookup('Commodity', row.key[ciCommodity]);
-        if (!label || !(label in map)) continue;
+        if (!label) continue;
         const yearLabel = lookup('Year', row.key[ciYear]);
         const periodLabel = lookup('Period', row.key[ciPeriod]);
         const monthIdx = MONTHS.indexOf(periodLabel);
@@ -254,12 +397,14 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
           newest.set(label, { ts, price, period: `${periodLabel} ${yearLabel}` });
         }
       }
+      for (const [label, obs] of newest) commodityObs.set(label, obs);
 
       for (const [label, id] of Object.entries(map)) {
         if (prices[id]) continue;
         const hit = newest.get(label);
         if (hit) {
           prices[id] = Math.round(hit.price * 100) / 100;
+          sources[id] = 'psa';
           if (hit.ts > bestTs) {
             bestTs = hit.ts;
             bestPeriod = hit.period;
@@ -277,9 +422,124 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
     }
   }
 
+  // proxy layer: nearest-cut pricing for ingredients with no direct label
+  for (const [id, label] of Object.entries(PSA_PROXIES)) {
+    if (prices[id]) continue; // a future direct mapping always wins
+    const hit = commodityObs.get(label);
+    if (hit) {
+      prices[id] = Math.round(hit.price * 100) / 100;
+      sources[id] = 'psa-proxy';
+    }
+  }
+
+  // CPI layer: reference prices aged forward by official subgroup indices.
+  // Independent of the retail tables — a CPI failure never costs retail data.
+  try {
+    if (pacingMs > 0) await new Promise((r) => setTimeout(r, pacingMs));
+    const cpi = await fetchCpiFactors(opts.timeoutMs);
+    if (cpi) {
+      for (const [id, code] of Object.entries(CPI_MAP)) {
+        if (prices[id]) continue; // retail data always beats indexation
+        const factor = cpi.factors.get(code);
+        const ref = INGREDIENTS.find((i) => i.id === id)?.price;
+        if (factor && ref) {
+          prices[id] = Math.round(ref * factor * 100) / 100;
+          sources[id] = 'cpi';
+        }
+      }
+    } else {
+      errors.push('cpi: no usable index data');
+    }
+  } catch (e) {
+    errors.push(`cpi: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   const coverage = Object.keys(prices).length;
   if (coverage === 0) {
-    return { ok: false, prices: {}, period: '', coverage: 0, error: errors[0] ?? 'no data' };
+    return { ok: false, prices: {}, sources: {}, period: '', coverage: 0, error: errors[0] ?? 'no data' };
   }
-  return { ok: true, prices, period: bestPeriod, coverage };
+  return { ok: true, prices, sources, period: bestPeriod, coverage };
+}
+
+/**
+ * Fetch the CPI subgroup indices and compute per-subgroup aging factors:
+ * latest observed month ÷ the reference base month. Returns null when the
+ * base month is missing — without it no honest factor can be computed.
+ */
+async function fetchCpiFactors(timeoutMs?: number): Promise<{ factors: Map<string, number>; period: string } | null> {
+  const meta: PxMeta = await fetchJson(`${CPI_API}/${CPI_TABLE}`, undefined, timeoutMs);
+  const vars = Object.fromEntries(meta.variables.map((v) => [v.code, v]));
+  const geoCode = vars.Geolocation?.values[0]; // first entry is PHILIPPINES
+  if (!geoCode) throw new Error('cpi geolocation missing');
+
+  const yearVals = vars.Year.values;
+  const lastYears = yearVals.slice(-2);
+  const periodVals = vars.Period.values.filter((_: string, i: number) => i < 12); // skip annual average
+
+  const query = {
+    query: [
+      { code: 'Geolocation', selection: { filter: 'item', values: [geoCode] } },
+      { code: 'Commodity Description', selection: { filter: 'item', values: [...CPI_GROUPS] } },
+      { code: 'Year', selection: { filter: 'item', values: lastYears } },
+      { code: 'Period', selection: { filter: 'item', values: periodVals } },
+    ],
+    response: { format: 'json' },
+  };
+
+  const data = await fetchJson(
+    `${CPI_API}/${CPI_TABLE}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify(query),
+    },
+    timeoutMs,
+  );
+
+  const columns: string[] = (data.columns ?? []).map((c: any) => c.code);
+  const rows: { key: string[]; values: (string | null)[] }[] = data.data ?? [];
+  const ciCommodity = columns.indexOf('Commodity Description');
+  const ciYear = columns.indexOf('Year');
+  const ciPeriod = columns.indexOf('Period');
+  if (ciCommodity < 0 || ciYear < 0 || ciPeriod < 0) throw new Error('unexpected cpi response shape');
+
+  const lookup = (variable: string, code: string): string => {
+    const idx = vars[variable].values.indexOf(code);
+    return idx >= 0 ? vars[variable].valueTexts[idx] : '';
+  };
+
+  // subgroup code -> { newest, base } observations
+  const obs = new Map<string, { newest?: { ts: number; index: number; period: string }; base?: number }>();
+  for (const row of rows) {
+    const code = row.key[ciCommodity];
+    if (!CPI_GROUPS.includes(code as (typeof CPI_GROUPS)[number])) continue;
+    const yearLabel = lookup('Year', row.key[ciYear]);
+    const periodLabel = lookup('Period', row.key[ciPeriod]);
+    const monthIdx = CPI_MONTHS.indexOf(periodLabel);
+    if (monthIdx < 0 || !yearLabel) continue;
+    const raw = row.values[0];
+    if (raw === null || raw === undefined || raw === '.' || raw === '..') continue;
+    const index = parseFloat(String(raw));
+    if (!(index > 0)) continue;
+    const ts = Number(yearLabel) * 100 + monthIdx;
+    const entry = obs.get(code) ?? {};
+    if (!entry.newest || ts > entry.newest.ts) {
+      entry.newest = { ts, index, period: `${periodLabel} ${yearLabel}` };
+    }
+    if (yearLabel === CPI_BASE.year && periodLabel === CPI_BASE.month) {
+      entry.base = index;
+    }
+    obs.set(code, entry);
+  }
+
+  const factors = new Map<string, number>();
+  let period = '';
+  for (const [code, entry] of obs) {
+    if (entry.newest && entry.base) {
+      factors.set(code, entry.newest.index / entry.base);
+      if (!period) period = entry.newest.period;
+    }
+  }
+  if (factors.size === 0) return null;
+  return { factors, period };
 }

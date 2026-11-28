@@ -51,32 +51,40 @@ src/
 ## Verify
 
 ```bash
-npx jest            # 35 engine tests — dataset integrity, pricing, budget, leftovers
+npx jest            # 39 engine tests — dataset integrity, pricing, budget, leftovers, feed layers
 npx tsc --noEmit    # typecheck
 npx expo lint       # lint
 npx expo start --web  # run it
 ```
 
-## Prices — online updates
+## Prices — online updates, all 89 ingredients
 
-Settings → Update prices pulls the latest monthly average retail prices
-straight from the **Philippine Statistics Authority OpenSTAT API** (public,
-no key, official government data). ~39 fresh-ingredient prices — rice,
-gulay, pork, beef, chicken, eggs, fish, shrimp, squid — replace the bundled
-reference values, and every cost in the app recomputes. The app also checks
-silently in the background at most once a week. Layering:
+Settings → Update prices pulls the latest monthly data straight from the
+**Philippine Statistics Authority OpenSTAT API** (public, no key, official
+government data) in two layers, and every cost in the app recomputes. The
+app also checks silently in the background at most once a week.
 
-1. bundled reference prices — offline fallback
-2. PSA feed prices — replace reference where covered
-3. manual corrections — edit any price by hand; always win
+1. **PSA market prices (42)** — real peso-per-kilo monthly averages for
+   the fresh core: rice, gulay, pork, beef, chicken, eggs, fish, shrimp,
+   squid. Two ingredients price off their nearest cut (ground pork IS
+   kasim ground at the palengke for free) and are labeled as such.
+2. **CPI-adjusted reference (47)** — canned/branded goods (spam, corned
+   beef, soy sauce…) are tracked by nobody in machine-readable form:
+   PSA doesn't track brands, DTI e-Presyo is dead infrastructure, and no
+   supermarket has a public API. What exists is the official CPI at
+   COICOP subgroup level ("fish preparations", "vegetable oils", "salt,
+   condiments and sauces") — so reference prices are anchored to a base
+   month and aged forward by measured inflation. Honest statistics, and
+   labeled as what it is: "reference × CPI".
+3. **Manual corrections** — edit any price by hand; always wins.
 
-Packaged/branded goods (spam, corned beef, tomato sauce…) are not tracked
-by PSA and keep reference prices.
+The provenance of every price is shown on its row.
 
 ## Honest limitations
 
-- PSA prices are national monthly averages published with a lag — a real
-  baseline, not today's shelf tag at a specific store. The store
+- PSA prices are national monthly averages published with a lag, and the
+  CPI layer is subgroup inflation applied to reference prices — real
+  baselines, not today's shelf tag at a specific store. The store
   multipliers are stylized, not audited.
 - Vegetarian = no meat/fish/seafood dishes. Seasoning granularity: bagoong
   alamang counts as shellfish (it's shrimp paste in quantity) and the

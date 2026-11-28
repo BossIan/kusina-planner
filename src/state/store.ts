@@ -18,7 +18,7 @@ import {
   type MealType,
 } from '../engine/plan';
 import { recipeCostAt, riceCostPerMealAt, type PriceOverrides } from '../engine/grocery';
-import { fetchLatestPrices } from '../engine/pricefeed';
+import { fetchLatestPrices, type PriceSource } from '../engine/pricefeed';
 import { storesById } from '../data/stores';
 
 export interface PriceFeed {
@@ -26,8 +26,11 @@ export interface PriceFeed {
   updatedAt: string;
   /** PSA data period, e.g. "October 2026" */
   period: string;
-  /** ingredientId -> pesos per base unit, national monthly average */
+  /** ingredientId -> pesos per base unit, national monthly average or CPI-adjusted */
   prices: PriceOverrides;
+  /** ingredientId -> how its feed price was derived (psa market data, nearest-cut proxy, or cpi indexation).
+   * Optional: feeds persisted before this field existed lack it — read with ?? {} and treat unknowns as 'psa'. */
+  sources?: Record<string, PriceSource>;
 }
 
 export interface AppState {
@@ -216,6 +219,7 @@ export async function updatePricesOnline(): Promise<boolean> {
         updatedAt: new Date().toISOString(),
         period: result.period,
         prices: result.prices,
+        sources: result.sources,
       },
     };
     emit();

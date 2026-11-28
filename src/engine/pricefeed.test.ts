@@ -6,6 +6,7 @@
  * faithfully: text() returns raw body including any BOM.
  */
 import { fetchLatestPrices } from './pricefeed';
+import { INGREDIENTS } from '../data/ingredients';
 
 const META = {
   variables: [
@@ -13,6 +14,58 @@ const META = {
     { code: 'Commodity', values: ['0'], valueTexts: ['RICE, REGULAR-MILLED, 1 KG'] },
     { code: 'Year', values: ['7', '8'], valueTexts: ['2025', '2026'] },
     { code: 'Period', values: ['0', '9'], valueTexts: ['January', 'October'] },
+  ],
+};
+
+/** livestock-table-shaped meta: kasim present so the ground-pork proxy can price off it */
+const META_LIVESTOCK = {
+  variables: [
+    { code: 'Geolocation', values: ['000000000'], valueTexts: ['PHILIPPINES'] },
+    {
+      code: 'Commodity',
+      values: ['0', '1'],
+      valueTexts: ['FRESH PORK, KASIM, 1 KG', 'FRESH BEEF, PURE MEAT, 1 KG'],
+    },
+    { code: 'Year', values: ['7', '8'], valueTexts: ['2025', '2026'] },
+    { code: 'Period', values: ['0', '9'], valueTexts: ['January', 'October'] },
+  ],
+};
+
+const DATA_LIVESTOCK = {
+  columns: [
+    { code: 'Geolocation', text: 'Geolocation' },
+    { code: 'Commodity', text: 'Commodity' },
+    { code: 'Year', text: 'Year' },
+    { code: 'Period', text: 'Period' },
+    { code: 'values', text: 'values' },
+  ],
+  data: [
+    { key: ['000000000', '0', '8', '9'], values: ['316.00'] },
+    { key: ['000000000', '1', '8', '9'], values: ['456.03'] },
+  ],
+};
+
+/** CPI-table-shaped meta/data: subgroup 61 (salt/condiments) base Oct 2026 = 100, Nov 2026 = 110 */
+const META_CPI = {
+  variables: [
+    { code: 'Geolocation', values: ['0'], valueTexts: ['PHILIPPINES'] },
+    { code: 'Commodity Description', values: ['61'], valueTexts: ['01.1.9.3 - Salt, condiments and sauces (ND)'] },
+    { code: 'Year', values: ['8'], valueTexts: ['2026'] },
+    { code: 'Period', values: ['9', '10'], valueTexts: ['Oct', 'Nov'] },
+  ],
+};
+
+const DATA_CPI = {
+  columns: [
+    { code: 'Geolocation', text: 'Geolocation' },
+    { code: 'Commodity Description', text: 'Commodity Description' },
+    { code: 'Year', text: 'Year' },
+    { code: 'Period', text: 'Period' },
+    { code: 'values', text: 'values' },
+  ],
+  data: [
+    { key: ['0', '61', '8', '9'], values: ['100.00'] },
+    { key: ['0', '61', '8', '10'], values: ['110.00'] },
   ],
 };
 
@@ -40,6 +93,28 @@ function mockFetch(bom: boolean) {
       status: 200,
       text: async () => prefix + payload,
       json: async () => JSON.parse(prefix + payload), // throws on BOM — RN behavior
+    } as any;
+  });
+}
+
+/** url-aware mock: CPI table, livestock table, and everything else (rice-only) */
+function mockFetchFull() {
+  return jest.fn(async (url: any, init?: any) => {
+    const isPost = init?.method === 'POST';
+    const u = String(url);
+    let meta: any = META;
+    let data: any = DATA;
+    if (u.includes('/PI/CPI/')) {
+      meta = META_CPI;
+      data = DATA_CPI;
+    } else if (u.includes('0042M4ARN09')) {
+      meta = META_LIVESTOCK;
+      data = DATA_LIVESTOCK;
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(isPost ? data : meta),
     } as any;
   });
 }
@@ -91,5 +166,58 @@ describe('pricefeed', () => {
     // 10 tables x 2 attempts x ~60ms — bounded, and crucially: it ENDS
     expect(elapsed).toBeLessThan(5000);
   }, 10000);
+
+  it('prices proxy ingredients off their nearest cut with honest provenance', async () => {
+    globalThis.fetch = mockFetchFull() as any;
+    const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0 });
+    expect(result.ok).toBe(true);
+    // ground pork is kasim ground — prices off the kasim observation
+    expect(result.prices['ground-pork']).toBeCloseTo(316.0, 2);
+    expect(result.sources['ground-pork']).toBe('psa-proxy');
+    // ground beef off pure-meat beef
+    expect(result.prices['ground-beef']).toBeCloseTo(456.03, 2);
+    expect(result.sources['ground-beef']).toBe('psa-proxy');
+    // kasim itself is a direct price
+    expect(result.prices['pork-kasim']).toBeCloseTo(316.0, 2);
+    expect(result.sources['pork-kasim']).toBe('psa');
+  });
+
+  it('ages uncovered reference prices by their CPI subgroup factor', async () => {
+    globalThis.fetch = mockFetchFull() as any;
+    const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0 });
+    // subgroup 61 (salt/condiments): base Oct 2026 = 100, latest Nov 2026 = 110 → factor 1.1
+    const saltRef = INGREDIENTS.find((i) => i.id === 'salt')!.price;
+    expect(result.prices.salt).toBeCloseTo(Math.round(saltRef * 1.1 * 100) / 100, 2);
+    expect(result.sources.salt).toBe('cpi');
+    // same subgroup covers the other condiments
+    expect(result.sources['soy-sauce']).toBe('cpi');
+    expect(result.sources.patis).toBe('cpi');
+  });
+
+  it('retail prices always beat indexation for the same ingredient', async () => {
+    globalThis.fetch = mockFetchFull() as any;
+    const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0 });
+    // rice has real market data — it must never be a CPI estimate
+    expect(result.sources.rice).toBe('psa');
+    expect(result.prices.rice).toBeCloseTo(49.9, 2);
+  });
+
+  it('keeps retail data when the CPI table fails — independent layers', async () => {
+    globalThis.fetch = jest.fn(async (url: any, init?: any) => {
+      if (String(url).includes('/PI/CPI/')) throw new Error('cpi server down');
+      const isPost = init?.method === 'POST';
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(isPost ? DATA : META),
+      } as any;
+    }) as any;
+    const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0 });
+    expect(result.ok).toBe(true);
+    expect(result.prices.rice).toBeCloseTo(49.9, 2);
+    expect(result.sources.rice).toBe('psa');
+    // cpi-covered ingredients simply stay absent — reference prices apply downstream
+    expect(result.prices.salt).toBeUndefined();
+  });
 
 });

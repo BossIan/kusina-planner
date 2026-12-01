@@ -17,7 +17,9 @@ import {
   type WeekPlan,
   type MealType,
 } from '../engine/plan';
-import { recipeCostAt, riceCostPerMealAt, type PriceOverrides } from '../engine/grocery';
+import { recipeCostAt, riceCostPerMealAt, type PriceOverrides, type PriceRanges } from '../engine/grocery';
+import { recipeWithEdits, validRecipeIngredients, type RecipeEdits } from '../engine/recipe-ingredients';
+import type { RecipeIngredient } from '../data/recipes';
 import { fetchLatestPrices, type PriceSource } from '../engine/pricefeed';
 import { storesById } from '../data/stores';
 
@@ -28,6 +30,7 @@ export interface PriceFeed {
   period: string;
   /** ingredientId -> pesos per base unit, national monthly average or CPI-adjusted */
   prices: PriceOverrides;
+  ranges?: PriceRanges;
   /** ingredientId -> how its feed price was derived (psa market data, nearest-cut proxy, or cpi indexation).
    * Optional: feeds persisted before this field existed lack it — read with ?? {} and treat unknowns as 'psa'. */
   sources?: Record<string, PriceSource>;
@@ -46,6 +49,7 @@ export interface AppState {
   priceOverrides: PriceOverrides;
   /** latest online price pull from the PSA OpenSTAT feed */
   priceFeed: PriceFeed | null;
+  recipeEdits: RecipeEdits;
   /** transient — true while an online update is in flight */
   priceUpdating: boolean;
   /** last online update failure message, transient */
@@ -59,7 +63,8 @@ export interface AppState {
   planError: string | null;
 }
 
-const STORAGE_KEY = 'neateat-ph/v1';
+const STORAGE_KEY = 'kusina-planner/v1';
+const LEGACY_STORAGE_KEY = 'neateat-ph/v1';
 
 let state: AppState = {
   hydrated: false,
@@ -71,6 +76,7 @@ let state: AppState = {
   checked: {},
   priceOverrides: {},
   priceFeed: null,
+  recipeEdits: {},
   priceUpdating: false,
   priceUpdateError: null,
   swapCount: 0,
@@ -88,17 +94,21 @@ let persistTimer: ReturnType<typeof setTimeout> | null = null;
 function persist() {
   if (persistTimer) clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
-    const { onboarded, storeId, prefs, plan, seed, checked, priceOverrides, priceFeed } = state;
+    const { onboarded, storeId, prefs, plan, seed, checked, priceOverrides, priceFeed, recipeEdits } = state;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ onboarded, storeId, prefs, plan, seed, checked, priceOverrides, priceFeed }),
+      JSON.stringify({ onboarded, storeId, prefs, plan, seed, checked, priceOverrides, priceFeed, recipeEdits }),
     ).catch(() => {});
   }, 250);
 }
 
 export async function hydrate(): Promise<void> {
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    let raw = await AsyncStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      raw = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
+      if (raw) AsyncStorage.setItem(STORAGE_KEY, raw).catch(() => {});
+    }
     if (raw) {
       const saved = JSON.parse(raw);
       state = { ...state, ...saved, hydrated: true };
@@ -225,6 +235,20 @@ export function clearPriceOverrides() {
   emit();
 }
 
+export function setRecipeIngredients(recipeId: string, items: RecipeIngredient[]) {
+  if (!validRecipeIngredients(recipeId, items)) return false;
+  state = { ...state, recipeEdits: { ...state.recipeEdits, [recipeId]: items.map((item) => ({ ...item })) } };
+  emit();
+  return true;
+}
+
+export function resetRecipeIngredients(recipeId: string) {
+  const recipeEdits = { ...state.recipeEdits };
+  delete recipeEdits[recipeId];
+  state = { ...state, recipeEdits };
+  emit();
+}
+
 /**
  * Pull fresh prices from the PSA OpenSTAT feed. Updates every cost
  * display in place — the current plan's structure is untouched (users
@@ -252,6 +276,7 @@ export async function updatePricesOnline(): Promise<boolean> {
         updatedAt: new Date().toISOString(),
         period: result.period,
         prices: result.prices,
+        ranges: result.ranges,
         sources: result.sources,
       },
     };
@@ -281,6 +306,12 @@ export function effectiveOverrides(s: AppState = state): PriceOverrides {
   return { ...(s.priceFeed?.prices ?? {}), ...s.priceOverrides };
 }
 
+export function effectiveRanges(s: AppState = state): PriceRanges {
+  const ranges = { ...(s.priceFeed?.ranges ?? {}) };
+  for (const [id, price] of Object.entries(s.priceOverrides)) ranges[id] = { min: price, max: price };
+  return ranges;
+}
+
 /** auto-update cadence — the PSA publishes monthly; weekly checks are plenty */
 const FEED_STALE_MS = 7 * 24 * 3600 * 1000;
 
@@ -293,7 +324,7 @@ export function maybeAutoUpdatePrices() {
 }
 
 export function resetAll() {
-  state = { ...state, onboarded: false, plan: null, checked: {}, prefs: DEFAULT_PREFS };
+  state = { ...state, onboarded: false, plan: null, checked: {}, prefs: DEFAULT_PREFS, recipeEdits: {} };
   emit();
 }
 
@@ -301,8 +332,9 @@ export function resetAll() {
 export function realCostFn(storeId: string): CostFn {
   const store = storesById[storeId] ?? storesById.puregold;
   const overrides = effectiveOverrides();
+  const ranges = effectiveRanges();
   return {
-    recipeCost: (r, hh) => recipeCostAt(r, hh, store, overrides),
-    riceCostPerMeal: (hh) => riceCostPerMealAt(hh, store, overrides),
+    recipeCost: (r, hh) => recipeCostAt(recipeWithEdits(r, state.recipeEdits ?? {}), hh, store, overrides, ranges),
+    riceCostPerMeal: (hh) => riceCostPerMealAt(hh, store, overrides, ranges),
   };
 }

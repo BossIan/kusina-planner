@@ -1,5 +1,5 @@
 /**
- * Grocery list — the neateat signature feature, PH edition.
+ * Grocery list — the Kusina Planner signature feature.
  * Combined quantities across the whole week, costed per line at the
  * user's store, grouped by category, with a running total against the
  * budget and a live price comparison across all six stores.
@@ -8,8 +8,10 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, spacing, typeScale } from '@/components/theme';
 import { Card } from '@/components/ui';
+import IngredientIcon from '@/components/ingredient-icon';
+import { ingredient } from '@/data/ingredients';
 import { buildGroceryList, peso } from '@/engine/grocery';
-import { effectiveOverrides, toggleChecked, useAppState } from '@/state/store';
+import { effectiveOverrides, effectiveRanges, toggleChecked, useAppState } from '@/state/store';
 
 const CATEGORY_ORDER = ['produce', 'meat', 'seafood', 'dairy-eggs', 'bread', 'can', 'pantry', 'condiments'];
 const CATEGORY_LABELS: Record<string, string> = {
@@ -25,7 +27,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 export default function GroceryScreen() {
   const state = useAppState();
-  const list = state.plan ? buildGroceryList(state.plan, state.prefs, state.storeId, effectiveOverrides(state)) : null;
+  const list = state.plan ? buildGroceryList(state.plan, state.prefs, state.storeId, effectiveOverrides(state), effectiveRanges(state), state.recipeEdits ?? {}) : null;
   if (!list) return null;
 
   const budget = state.prefs.weeklyBudget;
@@ -41,6 +43,7 @@ export default function GroceryScreen() {
             {pct}% of {peso(budget)}
           </Text>
         </View>
+        <Text style={typeScale.small}>Upper-end shopping estimate · each line uses its maximum price</Text>
         <View style={styles.barTrack}>
           <View style={[styles.barFill, { width: `${pct}%` }, remaining < 0 && { backgroundColor: colors.danger }]} />
         </View>
@@ -84,6 +87,7 @@ export default function GroceryScreen() {
                   <View style={[styles.checkbox, checked && styles.checkboxOn]}>
                     {checked ? <Text style={styles.checkTick}>✓</Text> : null}
                   </View>
+                  <IngredientIcon ing={ingredient(line.ingredientId)} />
                   <View style={{ flex: 1 }}>
                     <Text style={[typeScale.body, checked && styles.checkedText]}>{line.name}</Text>
                     {line.packNote ? <Text style={typeScale.small}>{line.packNote}</Text> : null}
@@ -91,6 +95,7 @@ export default function GroceryScreen() {
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={[typeScale.small, { fontWeight: '700', color: colors.ink }]}>{line.qtyLabel}</Text>
                     <Text style={typeScale.price}>{peso(line.cost)}</Text>
+                    <Text style={typeScale.small}>{peso(line.costMin)}–{peso(line.cost)}</Text>
                   </View>
                 </Pressable>
               );

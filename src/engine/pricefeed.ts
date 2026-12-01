@@ -38,11 +38,11 @@
  *    (three kinds of garlic, five kinds of potato) punish fuzzy matching
  */
 
-import type { PriceOverrides } from './grocery';
+import type { PriceOverrides, PriceRanges } from './grocery';
 import { INGREDIENTS } from '../data/ingredients';
 
 const API = 'https://openstat.psa.gov.ph/PXWeb/api/v1/en/DB/2M/2018NEW';
-const UA = 'neateat-ph/1.0 (+https://expo.dev)';
+const UA = 'kusina-planner/1.0 (+https://expo.dev)';
 
 /** how a feed price was derived — drives the provenance label in the UI */
 export type PriceSource = 'psa' | 'psa-proxy' | 'cpi';
@@ -51,6 +51,7 @@ export interface FeedResult {
   ok: boolean;
   /** ingredientId -> pesos per base unit (national monthly average or CPI-adjusted) */
   prices: PriceOverrides;
+  ranges: PriceRanges;
   /** ingredientId -> how its price was derived */
   sources: Record<string, PriceSource>;
   /** human-readable data period, e.g. "October 2026" */
@@ -333,6 +334,7 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
   const pacingMs = opts.pacingMs ?? 400;
   const retryDelayMs = opts.retryDelayMs ?? 800;
   const prices: PriceOverrides = {};
+  const ranges: PriceRanges = {};
   const sources: Record<string, PriceSource> = {};
   /** every observed commodity label across tables, for proxy lookups */
   const commodityObs = new Map<string, { ts: number; price: number; period: string }>();
@@ -418,6 +420,65 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
       }
       for (const [label, obs] of newest) commodityObs.set(label, obs);
 
+      // Query only the latest available month per table across regions.
+      // This keeps the request small and never mixes different months in
+      // one range. A failed regional query leaves the national price intact.
+      const latest = [...newest.values()].sort((a, b) => b.ts - a.ts)[0];
+      const regionCodes = vars.Geolocation.values.filter((_: string, i: number) =>
+        /^region\b/i.test(vars.Geolocation.valueTexts[i] ?? ''));
+      if (latest && regionCodes.length > 1) {
+        try {
+          const [monthName, yearName] = latest.period.split(' ');
+          const yearCode = vars.Year.values.find((v: string) => lookup('Year', v) === yearName);
+          const monthCode = vars.Period.values.find((v: string) => lookup('Period', v) === monthName);
+          if (yearCode && monthCode) {
+            const regional = await fetchJson(`${API}/${table}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+              body: JSON.stringify({ query: [
+                { code: 'Geolocation', selection: { filter: 'item', values: regionCodes } },
+                { code: 'Commodity', selection: { filter: 'all', values: ['*'] } },
+                { code: 'Year', selection: { filter: 'item', values: [yearCode] } },
+                { code: 'Period', selection: { filter: 'item', values: [monthCode] } },
+              ], response: { format: 'json' } }),
+            }, opts.timeoutMs);
+            const regionalColumns: string[] = (regional.columns ?? []).map((c: { code: string }) => c.code);
+            const commodityIndex = regionalColumns.indexOf('Commodity');
+            const geoIndex = regionalColumns.indexOf('Geolocation');
+            const observations = new Map<string, Map<string, number>>();
+            if (commodityIndex >= 0 && geoIndex >= 0) {
+              for (const row of regional.data ?? []) {
+                const label = lookup('Commodity', row.key[commodityIndex]);
+                const value = Number(row.values?.[0]);
+                if (!label || !regionCodes.includes(row.key[geoIndex]) || !(value > 0)) continue;
+                if (!observations.has(label)) observations.set(label, new Map());
+                observations.get(label)!.set(row.key[geoIndex], value);
+              }
+            }
+            for (const [label, id] of Object.entries(map)) {
+              if (newest.get(label)?.ts !== latest.ts) continue;
+              const values = [...(observations.get(label)?.values() ?? [])];
+              if (values.length < 2) continue;
+              const factor = KG_PER_UNIT[id] ?? 1;
+              ranges[id] = {
+                min: Math.round(Math.min(...values) * factor * 100) / 100,
+                max: Math.round(Math.max(...values) * factor * 100) / 100,
+              };
+            }
+            for (const [id, label] of Object.entries(PSA_PROXIES)) {
+              if (newest.get(label)?.ts !== latest.ts) continue;
+              const values = [...(observations.get(label)?.values() ?? [])];
+              if (values.length >= 2) ranges[id] = {
+                min: Math.round(Math.min(...values) * 100) / 100,
+                max: Math.round(Math.max(...values) * 100) / 100,
+              };
+            }
+          }
+        } catch {
+          // Regional variation is optional; the national feed must still land.
+        }
+      }
+
       for (const [label, id] of Object.entries(map)) {
         if (prices[id]) continue;
         const hit = newest.get(label);
@@ -478,9 +539,9 @@ export async function fetchLatestPrices(opts: { pacingMs?: number; retryDelayMs?
 
   const coverage = Object.keys(prices).length;
   if (coverage === 0) {
-    return { ok: false, prices: {}, sources: {}, period: '', coverage: 0, error: errors[0] ?? 'no data' };
+    return { ok: false, prices: {}, ranges: {}, sources: {}, period: '', coverage: 0, error: errors[0] ?? 'no data' };
   }
-  return { ok: true, prices, sources, period: bestPeriod, coverage };
+  return { ok: true, prices, ranges, sources, period: bestPeriod, coverage };
 }
 
 /**

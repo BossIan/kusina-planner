@@ -4,10 +4,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link } from 'expo-router';
 import { colors, spacing, typeScale } from '@/components/theme';
 import { Card, Chip } from '@/components/ui';
+import RecipeIcon from '@/components/recipe-icon';
 import { RECIPES, type MealType } from '@/data/recipes';
+import { recipeWithEdits } from '@/engine/recipe-ingredients';
 import { peso, recipeCostAt } from '@/engine/grocery';
 import { storesById } from '@/data/stores';
-import { effectiveOverrides, useAppState } from '@/state/store';
+import { effectiveOverrides, effectiveRanges, useAppState } from '@/state/store';
 
 const FILTERS: { key: MealType | 'all'; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -35,12 +37,13 @@ export default function CookbookScreen() {
         ))}
       </View>
       {shown.map((r) => {
-        const cost = recipeCostAt(r, state.prefs.householdSize, store, overrides);
+        const cost = recipeCostAt(recipeWithEdits(r, state.recipeEdits ?? {}), state.prefs.householdSize, store, overrides, effectiveRanges(state));
         return (
           <Link key={r.id} href={`/recipe/${r.id}`} asChild>
             <Pressable>
               <Card style={{ marginBottom: spacing(3) }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <RecipeIcon recipe={r} />
                   <View style={{ flex: 1 }}>
                     <Text style={typeScale.h3}>{r.name}</Text>
                     <Text style={[typeScale.small, { marginTop: 2 }]} numberOfLines={2}>

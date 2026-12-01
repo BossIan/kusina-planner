@@ -1,5 +1,5 @@
 /**
- * Onboarding — the neateat 3-step flow, PH edition:
+ * Onboarding — the Kusina Planner 3-step flow:
  *   1. pick your store
  *   2. set your weekly budget
  *   3. household size + dietary filters
@@ -24,7 +24,7 @@ export default function OnboardingScreen() {
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-      <Text style={typeScale.h1}>neateat PH</Text>
+      <Text style={typeScale.h1}>Kusina Planner</Text>
       <Text style={[typeScale.body, { color: colors.inkSoft, marginTop: spacing(1), marginBottom: spacing(5) }]}>
         A week of Filipino meals, costed in pesos at your store — before you ever leave the house.
       </Text>

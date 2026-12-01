@@ -1,0 +1,127 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+    svg { display: block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+<svg viewBox="0 0 1000 1000" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Kusina Planner bowl and peso icon">
+  <defs>
+    <radialGradient id="bgGlow" cx="35%" cy="20%" r="90%">
+      <stop offset="0" stop-color="#2E9B5D"/>
+      <stop offset="0.52" stop-color="#1E7A46"/>
+      <stop offset="1" stop-color="#0E5C33"/>
+    </radialGradient>
+    <linearGradient id="leafGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9FD38D"/>
+      <stop offset="1" stop-color="#3E9A5F"/>
+    </linearGradient>
+    <linearGradient id="bowlGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF9E9"/>
+      <stop offset="1" stop-color="#E9D8B8"/>
+    </linearGradient>
+    <linearGradient id="coinGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE19A"/>
+      <stop offset="1" stop-color="#D99A2B"/>
+    </linearGradient>
+    <filter id="softShadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#12351f" flood-opacity="0.28"/>
+    </filter>
+    <pattern id="leafLines" width="120" height="120" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)">
+      <path d="M10 0 C48 30 48 90 10 120" fill="none" stroke="#ffffff" stroke-opacity="0.055" stroke-width="8"/>
+      <path d="M70 0 C108 30 108 90 70 120" fill="none" stroke="#ffffff" stroke-opacity="0.04" stroke-width="5"/>
+    </pattern>
+  </defs>
+
+  <g id="background">
+    <rect width="1000" height="1000" fill="url(#bgGlow)"/>
+    <rect width="1000" height="1000" fill="url(#leafLines)"/>
+    <circle cx="178" cy="168" r="140" fill="#ffffff" opacity="0.06"/>
+    <circle cx="844" cy="820" r="210" fill="#062d1a" opacity="0.12"/>
+  </g>
+
+  <g id="artwork" transform="translate(500 522) scale(0.78) translate(-500 -500)">
+    <!-- banana-leaf fan, angled outward so it reads as leaves rather than ears -->
+    <g transform="rotate(-20 340 560)">
+      <path d="M310 565 C180 410 190 260 305 185 C390 292 410 430 365 570 Z" fill="url(#leafGrad)" opacity="0.92"/>
+      <path d="M305 205 C350 320 365 440 348 548" fill="none" stroke="#DDF0C7" stroke-width="9" stroke-linecap="round" opacity="0.55"/>
+    </g>
+    <g transform="rotate(20 660 560)">
+      <path d="M690 565 C820 410 810 260 695 185 C610 292 590 430 635 570 Z" fill="url(#leafGrad)" opacity="0.92"/>
+      <path d="M695 205 C650 320 635 440 652 548" fill="none" stroke="#DDF0C7" stroke-width="9" stroke-linecap="round" opacity="0.55"/>
+    </g>
+
+    <!-- budget coin -->
+    <circle cx="704" cy="424" r="102" fill="url(#coinGrad)" stroke="#8A5A13" stroke-width="10"/>
+    <circle cx="704" cy="424" r="78" fill="none" stroke="#FFF1B8" stroke-width="7" opacity="0.8"/>
+    <text x="704" y="458" text-anchor="middle" font-family="Arial, sans-serif" font-size="112" font-weight="900" fill="#6B4210">₱</text>
+
+    <!-- grounding shadow -->
+    <ellipse cx="500" cy="793" rx="290" ry="58" fill="#12351F" opacity="0.22"/>
+
+    <!-- bowl body sits behind the food so the opening can remain visibly full -->
+    <path d="M235 585 C253 737 354 833 500 833 C646 833 747 737 765 585 Z" fill="url(#bowlGrad)" stroke="#9B865E" stroke-width="8"/>
+    <path d="M287 682 C358 730 640 730 713 682 C687 773 607 819 500 819 C393 819 313 773 287 682 Z" fill="#D7BE8E" opacity="0.35"/>
+    <path d="M298 699 C376 741 624 741 702 699" fill="none" stroke="#1E7A46" stroke-width="22" stroke-linecap="round" opacity="0.9"/>
+
+    <!-- rear rim and bowl cavity -->
+    <ellipse cx="500" cy="585" rx="273" ry="92" fill="#FFF9E9" stroke="#9B865E" stroke-width="8"/>
+    <ellipse cx="500" cy="579" rx="235" ry="62" fill="#E8D2A5" opacity="0.72"/>
+
+    <!-- rice and ulam fill the opening instead of hiding behind it -->
+    <g filter="url(#softShadow)">
+      <path d="M300 586 C323 472 390 407 501 407 C611 407 679 472 701 586 Z" fill="#FFF5D9" stroke="#D8C89F" stroke-width="7"/>
+      <ellipse cx="430" cy="499" rx="18" ry="8" fill="#E7D5A7" transform="rotate(-22 430 499)"/>
+      <ellipse cx="513" cy="455" rx="20" ry="8" fill="#E7D5A7" transform="rotate(18 513 455)"/>
+      <ellipse cx="575" cy="513" rx="18" ry="8" fill="#E7D5A7" transform="rotate(-12 575 513)"/>
+      <ellipse cx="482" cy="536" rx="18" ry="8" fill="#E7D5A7" transform="rotate(26 482 536)"/>
+      <ellipse cx="548" cy="555" rx="17" ry="7" fill="#E7D5A7" transform="rotate(-24 548 555)"/>
+
+      <!-- ulam pieces: adobo cubes, carrots, tomato, greens -->
+      <path d="M391 495 l62 -22 l39 34 l-19 55 l-66 13 l-31 -43 z" fill="#7B3F21"/>
+      <path d="M406 493 l42 -14 l25 22" fill="none" stroke="#A96437" stroke-width="9" stroke-linecap="round" opacity="0.75"/>
+      <path d="M550 462 l74 8 l18 50 l-39 39 l-65 -16 l-13 -48 z" fill="#8B4424"/>
+      <path d="M565 475 l46 5 l13 32" fill="none" stroke="#B76B3B" stroke-width="9" stroke-linecap="round" opacity="0.75"/>
+      <rect x="492" y="490" width="46" height="34" rx="8" fill="#E8782E" transform="rotate(-11 515 507)"/>
+      <rect x="452" y="452" width="38" height="29" rx="7" fill="#F19A3E" transform="rotate(18 471 466)"/>
+      <circle cx="628" cy="488" r="21" fill="#C93B2F"/>
+      <circle cx="622" cy="481" r="7" fill="#EF7667" opacity="0.9"/>
+      <path d="M357 529 C391 510 418 517 434 546 C397 563 371 556 357 529 Z" fill="#3E9A5F"/>
+      <path d="M600 548 C630 517 664 516 688 538 C659 568 625 570 600 548 Z" fill="#3E9A5F"/>
+    </g>
+
+    <!-- front lip tucks the food into the bowl without covering it -->
+    <path d="M270 586 C328 646 672 646 730 586" fill="none" stroke="#9B865E" stroke-width="18" stroke-linecap="round"/>
+    <path d="M276 581 C335 633 665 633 724 581" fill="none" stroke="#FFF9E9" stroke-width="18" stroke-linecap="round"/>
+    <path d="M297 595 C365 627 635 627 703 595" fill="none" stroke="#FFFDF2" stroke-width="7" stroke-linecap="round" opacity="0.75"/>
+  </g>
+
+  <g id="monoArtwork" transform="translate(500 522) scale(0.72) translate(-500 -500)" fill="#000000" stroke="#000000" style="display:none">
+    <path d="M310 565 C180 410 190 260 305 185 C390 292 410 430 365 570 Z" stroke="none" transform="rotate(-20 340 560)"/>
+    <path d="M690 565 C820 410 810 260 695 185 C610 292 590 430 635 570 Z" stroke="none" transform="rotate(20 660 560)"/>
+    <circle cx="704" cy="424" r="102" stroke="none"/>
+    <path d="M300 586 C323 472 390 407 501 407 C611 407 679 472 701 586 Z" stroke="none"/>
+    <path d="M235 585 C253 737 354 833 500 833 C646 833 747 737 765 585 Z" stroke="none"/>
+    <ellipse cx="500" cy="585" rx="273" ry="92" stroke="none"/>
+  </g>
+</svg>
+<script>
+  const mode = new URLSearchParams(location.search).get('mode') || 'full';
+  const svg = document.querySelector('svg');
+  const bg = document.querySelector('#background');
+  const art = document.querySelector('#artwork');
+  const mono = document.querySelector('#monoArtwork');
+  if (mode === 'foreground') bg.style.display = 'none';
+  if (mode === 'background') art.style.display = 'none';
+  if (mode === 'mono') {
+    bg.style.display = 'none';
+    art.style.display = 'none';
+    mono.style.display = 'block';
+  }
+  if (mode === 'foreground' || mode === 'mono') document.body.style.background = 'transparent';
+</script>
+</body>
+</html>

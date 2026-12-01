@@ -1,5 +1,5 @@
 /**
- * Philippine grocery stores — the neateat "pick your store" step, localized.
+ * Philippine grocery stores — the Kusina Planner "pick your store" step.
  *
  * Pricing model: one reference price list (see ingredients.ts — priced at
  * Puregold-level everyday retail, 2026 pesos) × per-store per-category

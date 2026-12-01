@@ -16,7 +16,8 @@ import {
   type Prefs,
   type CostFn,
 } from './plan';
-import { buildGroceryList, priceAt, recipeCostAt, riceCostPerMealAt } from './grocery';
+import { buildGroceryList, priceAt, priceRangeAt, recipeCostAt, riceCostPerMealAt } from './grocery';
+import { recipeWithEdits, validRecipeIngredients } from './recipe-ingredients';
 
 const costFor = (storeId: string): CostFn => {
   const store = storesById[storeId];
@@ -53,6 +54,34 @@ describe('dataset integrity', () => {
 });
 
 describe('pricing', () => {
+  it('uses the maximum of a measured range for recipe and grocery totals', () => {
+    const rice = ingredient('rice');
+    const range = { rice: { min: 40, max: 60 } };
+    expect(priceRangeAt(rice, storesById.puregold, { rice: 50 }, range)).toEqual({ min: 40, max: 60 });
+    expect(priceAt(rice, storesById.puregold, { rice: 50 }, range)).toBe(60);
+    const plan = generatePlan(DEFAULT_PREFS, costFor('puregold'), 42);
+    const list = buildGroceryList(plan, DEFAULT_PREFS, 'puregold', { rice: 50 }, range);
+    const line = list.lines.find((item) => item.ingredientId === 'rice')!;
+    expect(line.cost).toBeCloseTo(line.qty * 60, 2);
+    expect(line.costMin).toBeCloseTo(line.qty * 40, 2);
+    expect(list.total).toBeCloseTo(list.lines.reduce((sum, item) => sum + item.cost, 0), 2);
+  });
+
+  it('edits a recipe without mutating defaults and updates the week basket', () => {
+    const r = RECIPES.find((item) => item.id === 'tapsilog')!;
+    const edits = { tapsilog: [{ id: 'eggs', qty: 8 }] };
+    expect(validRecipeIngredients(r.id, edits.tapsilog)).toBe(true);
+    expect(validRecipeIngredients(r.id, [{ id: 'eggs', qty: 0 }])).toBe(false);
+    expect(recipeWithEdits(r, edits).ingredients).toEqual(edits.tapsilog);
+    expect(recipeWithEdits(r, {}).ingredients).toEqual(r.ingredients);
+    const plan = generatePlan(DEFAULT_PREFS, costFor('puregold'), 42);
+    plan.days[0].breakfast.recipeId = r.id;
+    const before = buildGroceryList(plan, DEFAULT_PREFS, 'puregold', {}, {});
+    const after = buildGroceryList(plan, DEFAULT_PREFS, 'puregold', {}, {}, edits);
+    expect(after.lines.find((line) => line.ingredientId === 'eggs')!.qty).toBeGreaterThan(
+      before.lines.find((line) => line.ingredientId === 'eggs')!.qty);
+    expect(r.ingredients).toHaveLength(4);
+  });
   it('palengke produce is cheaper than SM produce', () => {
     const kamatis = ingredient('tomato');
     expect(priceAt(kamatis, storesById.palengke)).toBeLessThan(priceAt(kamatis, storesById.sm));

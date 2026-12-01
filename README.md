@@ -1,102 +1,101 @@
-# neateat PH
+# Kusina Planner
 
-A Filipino localization of the neateat meal-planning concept: pick your store,
-set a weekly budget, get a 7-day meal plan with a costed grocery list — built
-around how the Philippines actually eats and shops.
+A Filipino weekly meal-planning and grocery-budgeting app built with **Expo, React Native, TypeScript, and Expo Router**.
 
-## What makes it Filipino
+Choose where you shop, set a weekly food budget, and get a realistic seven-day Filipino meal plan with a costed grocery list before you leave the house.
 
-- **Rice + ulam structure** — lunch and dinner assume rice, costed as a
-  staple (~0.08 kg raw per person per rice meal), except one-dish carb meals
-  (pancit IS the carb — no rice alongside). Silog breakfasts count as rice
-  meals.
-- **The palengke is a store** — alongside Puregold, SM, Robinsons, Landers and
-  S&R. Per-store per-category price multipliers make the comparison real:
-  wet markets win on produce/meat/fish, warehouse clubs win on packaged bulk.
-- **59 real recipes** — silog breakfasts, adobo, sinigang, tinola, menudo,
-  ginisang munggo, pancit, kare-kare… with honest quantities in base units
-  so costs are computed, never hardcoded. Quantities scale to household size.
-- **Leftover honesty** — big-batch ulam (adobo et al.) cooked tonight and
-  eaten tomorrow lunch is the real household pattern. The model prices it
-  correctly: the dinner batch is doubled, the lunch costs zero extra. No
-  free-lunch accounting fiction.
-- **Peso reality** — tight budgets produce repetitive weeks heavy on munggo,
-  talong and sardines, because that is what tight weeks honestly look like.
-  The budget hint in onboarding sets expectations per household size.
+## Highlights
+
+- **7-day meal planner** built around the real rice + ulam structure of Filipino meals.
+- **59 Filipino recipes** including silog breakfasts, adobo, sinigang, tinola, pancit, kare-kare, kaldereta, and budget vegetable dishes.
+- **89-ingredient price model** with quantities, package notes, category-level store multipliers, and costed substitutions.
+- **Live government price data** from the Philippine Statistics Authority OpenSTAT API, with CPI adjustment for branded goods where retail price feeds do not exist.
+- **Honest price ranges** for location differences; recipe, grocery, and weekly totals consistently use the upper estimate.
+- **Editable recipe ingredients** with persistent custom quantities, additions, removals, and one-tap reset to defaults.
+- **Store comparison** across Puregold, SM, Robinsons, Landers, S&R, and the palengke.
+- **Leftover-aware budgeting** — big-batch dinners that become tomorrow’s lunch are costed as double batches rather than pretending leftovers are free.
+- **Custom food iconography** with scalable vector illustrations for Filipino produce that has no accurate emoji equivalent.
+- **Fully typed deterministic planning engine** with regression coverage for pricing, budget pressure, leftovers, price feeds, edits, and icons.
+
+## Screenshots
+
+| Weekly plan | Grocery list | Recipe detail |
+| --- | --- | --- |
+| ![Weekly meal plan](docs/screenshots/01-week.png) | ![Costed grocery list](docs/screenshots/02-grocery.png) | ![Editable recipe ingredients](docs/screenshots/03-recipe.png) |
+
+## Tech stack
+
+- Expo SDK 58 / React Native 0.88 / React 19
+- TypeScript
+- Expo Router
+- React Native SVG
+- AsyncStorage persistence
+- Jest + jest-expo
+- EAS Build and EAS Update
 
 ## Architecture
 
-```
+```text
 src/
-  data/        stores, ingredient price list (2026 reference pesos), recipes
-  engine/      plan.ts (generation, budget rebalance, variety upgrade),
-               grocery.ts (aggregation, store pricing),
-               pricefeed.ts (PSA/CPI online price layers) + tests
-  state/       store.ts — useSyncExternalStore + AsyncStorage persistence
-  screens/     screen bodies (Onboarding, Week, Grocery, Cookbook, Settings, RecipeDetail)
-  app/         expo-router routes only
+  app/          Expo Router routes only
+  components/   shared UI, recipe icons, produce vector artwork
+  data/         stores, ingredients, recipes, lookup indexes
+  engine/       deterministic planner, pricing, grocery aggregation, online price feed
+  screens/      Onboarding, Week, Grocery, Cookbook, Settings, Recipe Detail
+  state/        useSyncExternalStore app state + AsyncStorage persistence
 ```
 
-### The planner
+The planning engine is a pure deterministic function of `(preferences, cost function, seed)`:
 
-`generatePlan` is a pure deterministic function of `(prefs, costFn, seed)`:
+1. Draft seven days with protein variety and leftover chaining.
+2. Rebalance downward while over budget by testing cheaper eligible substitutions.
+3. Upgrade repeated filler meals back into more varied dishes when budget headroom remains.
+4. Compare multiple deterministic seeds and keep the best variety score among budget-fit plans.
 
-1. draft 7 days with protein variety and leftover chaining
-2. **rebalance down** — while over budget, simulate swapping the most
-   expensive cook for cheap fillers (munggo, sardinas, talong…) and keep
-   whatever strictly lowers the bill; big-batch fillers score double value
-   because they cover two meals
-3. **upgrade back up** — while headroom remains, swap repeated fillers into
-   unused variety dishes; the budget is a target, not just a ceiling
-4. multi-candidate: 4 seeds, keep the best variety score among budget-fit plans
+## Pricing model
 
-## Verify
+The app layers price data in a deliberate order:
+
+1. **Manual corrections** entered by the user.
+2. **PSA OpenSTAT retail observations** for fresh food, including regional ranges where published.
+3. **CPI-adjusted reference prices** for packaged/branded goods that no public retail API tracks.
+4. **Bundled reference prices** as the offline baseline.
+
+Where regional observations are unavailable, displayed ranges are explicitly labeled as estimated. Totals use the maximum end of the range so the grocery estimate is conservative rather than falsely precise.
+
+## Run locally
 
 ```bash
-npx jest            # 46 engine tests — dataset integrity, pricing, budget, leftovers, feed layers
-npx tsc --noEmit    # typecheck
-npx expo lint       # lint
-npx expo start --web  # run it
+npm install
+npx expo start
 ```
 
-## Prices — online updates, all 89 ingredients
+Useful checks:
 
-Settings → Update prices pulls the latest monthly data straight from the
-**Philippine Statistics Authority OpenSTAT API** (public, no key, official
-government data) in two layers, and every cost in the app recomputes. The
-app also checks silently in the background at most once a week.
+```bash
+npm test            # unit and regression tests
+npx tsc --noEmit    # typecheck
+npx expo lint       # lint
+npx expo start --web
+```
 
-1. **PSA market prices (42)** — real peso-per-kilo monthly averages for
-   the fresh core: rice, gulay, pork, beef, chicken, eggs, fish, shrimp,
-   squid. Two ingredients price off their nearest cut (ground pork IS
-   kasim ground at the palengke for free) and are labeled as such.
-2. **CPI-adjusted reference (47)** — canned/branded goods (spam, corned
-   beef, soy sauce…) are tracked by nobody in machine-readable form:
-   PSA doesn't track brands, DTI e-Presyo is dead infrastructure, and no
-   supermarket has a public API. What exists is the official CPI at
-   COICOP subgroup level ("fish preparations", "vegetable oils", "salt,
-   condiments and sauces") — so reference prices are anchored to a base
-   month and aged forward by measured inflation. Honest statistics, and
-   labeled as what it is: "reference × CPI".
-3. **Manual corrections** — edit any price by hand; always wins.
+## Android release
 
-The provenance of every price is shown on its row.
+```bash
+npx eas-cli@latest build --platform android --profile preview
+npx eas-cli@latest build --platform android --profile production
+```
+
+The Expo/EAS backend project still uses the original immutable slug `neateat-ph`; the public app, package, and repository identity are **Kusina Planner**.
 
 ## Honest limitations
 
-- PSA prices are national monthly averages published with a lag, and the
-  CPI layer is subgroup inflation applied to reference prices — real
-  baselines, not today's shelf tag at a specific store. The store
-  multipliers are stylized, not audited.
-- Vegetarian = no meat/fish/seafood dishes. Seasoning granularity: bagoong
-  alamang counts as shellfish (it's shrimp paste in quantity) and the
-  shellfish/seafood filters catch it — but patis (fish sauce) as a
-  background seasoning is deliberately never tagged, because it seasons
-  half of Filipino cooking and counting it would gut the dataset. Strict
-  vegetarians and severe fish allergies: treat patis-seasoned vegetable
-  dishes as unflagged.
-- Allergen filters: seafood (umbrella for fish + shellfish), fish,
-  shellfish, peanut, egg, dairy, soy, gluten, coconut. Sesame and tree
-  nuts are absent because nothing in the dataset contains them.
-- Recipe import, fridge scan and macro targeting (neateat US features) are
-  not implemented — this is the core loop localized, not feature parity.
+- PSA prices are official monthly averages published with a lag. They are a strong baseline, not today’s exact shelf tag.
+- CPI adjustment measures category inflation; it cannot track individual brands or promotions.
+- Store multipliers are a practical comparison model, not a continuously audited price scrape.
+- Vegetarian filtering means no meat/fish/seafood dishes. Patis as a background seasoning is deliberately not tagged because it seasons much of Filipino cooking; strict vegetarians and severe fish allergies should treat patis-seasoned vegetable dishes as unflagged.
+- Editing ingredients updates quantities and costs, but recipe steps, allergen labels, and nutrition estimates still describe the original recipe.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

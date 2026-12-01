@@ -126,6 +126,32 @@ describe('pricefeed', () => {
     jest.restoreAllMocks();
   });
 
+  it('builds an ingredient range from same-month regional PSA observations', async () => {
+    globalThis.fetch = jest.fn(async (url: unknown, init?: RequestInit) => {
+      const isPost = init?.method === 'POST';
+      const isCpi = String(url).includes('/PI/CPI/');
+      const meta = isCpi ? META_CPI : {
+        ...META,
+        variables: [
+          { code: 'Geolocation', values: ['000000000', 'r1', 'r2'], valueTexts: ['PHILIPPINES', 'Region I', 'Region II'] },
+          ...META.variables.slice(1),
+        ],
+      };
+      const query = isPost ? JSON.parse(String(init?.body)) : null;
+      const isRegional = query?.query?.[0]?.selection?.values?.includes('r1');
+      const data = isCpi ? DATA_CPI : isRegional ? {
+        ...DATA, data: [
+          { key: ['r1', '0', '8', '9'], values: ['35.00'] },
+          { key: ['r2', '0', '8', '9'], values: ['65.00'] },
+        ],
+      } : DATA;
+      return { ok: true, status: 200, text: async () => JSON.stringify(isPost ? data : meta) } as Response;
+    }) as typeof fetch;
+    const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0 });
+    expect(result.prices.rice).toBe(49.9);
+    expect(result.ranges.rice).toEqual({ min: 35, max: 65 });
+  });
+
   it('parses BOM-prefixed POST responses (the on-device failure)', async () => {
     globalThis.fetch = mockFetch(true) as any;
     const result = await fetchLatestPrices({ pacingMs: 0, retryDelayMs: 0 });

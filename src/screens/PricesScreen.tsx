@@ -18,11 +18,14 @@ import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View, Pressable } from 'react-native';
 import { colors, spacing, typeScale } from '@/components/theme';
 import { Button, Card } from '@/components/ui';
+import IngredientIcon from '@/components/ingredient-icon';
 import { INGREDIENTS, type IngredientDef } from '@/data/ingredients';
-import { peso } from '@/engine/grocery';
+import { peso, priceRangeAt } from '@/engine/grocery';
 import {
   clearPriceFeed,
   clearPriceOverrides,
+  effectiveOverrides,
+  effectiveRanges,
   setPriceOverride,
   updatePricesOnline,
   useAppState,
@@ -104,6 +107,7 @@ export default function PricesScreen() {
           PSA prices are national monthly averages — a real baseline, not today&rsquo;s shelf tag at {store.shortName}.
           Correct anything by hand below; manual corrections always win.
         </Text>
+        <Text style={typeScale.small}>Regional PSA ranges appear when available. Otherwise the range is an estimated +/-10% around the reference. All totals use the maximum.</Text>
       </Card>
 
       {/* ── manual corrections ── */}
@@ -140,6 +144,8 @@ export default function PricesScreen() {
                 feedPrice={feed?.prices[ing.id]}
                 feedPeriod={feed?.period}
                 feedSource={feed?.sources?.[ing.id]}
+                range={priceRangeAt(ing, store, effectiveOverrides(state), effectiveRanges(state))}
+                measured={!!feed?.ranges?.[ing.id] && state.priceOverrides[ing.id] === undefined}
               />
             ))}
           </Card>
@@ -173,12 +179,16 @@ function PriceRow({
   feedPrice,
   feedPeriod,
   feedSource,
+  range,
+  measured,
 }: {
   ing: IngredientDef;
   manual?: number;
   feedPrice?: number;
   feedPeriod?: string;
   feedSource?: 'psa' | 'psa-proxy' | 'cpi';
+  range: { min: number; max: number };
+  measured: boolean;
 }) {
   const [text, setText] = useState<string | null>(null);
   // layering: manual correction > PSA/CPI feed > bundled reference
@@ -211,8 +221,10 @@ function PriceRow({
 
   return (
     <View style={styles.row}>
+      <IngredientIcon ing={ing} />
       <View style={{ flex: 1 }}>
         <Text style={typeScale.body}>{ing.name}</Text>
+        <Text style={typeScale.small}>{peso(range.min)}–{peso(range.max)} / {ing.unit} · {isManual ? 'manual' : measured ? 'regional PSA' : 'estimated range'}</Text>
         <Text style={typeScale.small}>
           per {ing.unit === 'piece' ? 'piece' : ing.unit} · {provenance}
           {provenance !== 'reference' ? ` · reference ${peso(ing.price)}` : ''}

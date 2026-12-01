@@ -8,6 +8,7 @@ import { RECIPES, type Recipe } from '../data/recipes';
 import { ingredient, type IngredientDef } from '../data/ingredients';
 import { STORE_ORDER, storesById, type StoreDef, type Category } from '../data/stores';
 import { riceMealsForDay, type WeekPlan, type Prefs } from './plan';
+import { recipeWithEdits, type RecipeEdits } from './recipe-ingredients';
 
 const RICE_KG_PER_PERSON_MEAL = 0.08;
 
@@ -18,16 +19,28 @@ const RICE_KG_PER_PERSON_MEAL = 0.08;
  * store comparison math stays coherent.
  */
 export type PriceOverrides = Record<string, number>;
+export type PriceRanges = Record<string, { min: number; max: number }>;
+
+export function priceRangeAt(ing: IngredientDef, store: StoreDef, overrides?: PriceOverrides, ranges?: PriceRanges): { min: number; max: number } {
+  const mult = store.multiplier[ing.category] ?? store.defaultMultiplier;
+  const base = overrides?.[ing.id] ?? ing.price;
+  const observed = ranges?.[ing.id];
+  // A single reference price is not a measured interval. Until regional
+  // observations arrive, show an explicitly estimated +/-10% shopping band.
+  const min = observed ? Math.min(observed.min, base) : base * 0.9;
+  const max = observed ? Math.max(observed.max, base) : base * 1.1;
+  return { min: round2(min * mult), max: round2(max * mult) };
+}
 
 /** price of 1 base unit of an ingredient at a store */
-export function priceAt(ing: IngredientDef, store: StoreDef, overrides?: PriceOverrides): number {
+export function priceAt(ing: IngredientDef, store: StoreDef, overrides?: PriceOverrides, ranges?: PriceRanges): number {
   // fall back to the store's DEFAULT multiplier for categories it doesn't
   // list explicitly — not to 1.0. Falling back to reference pricing made
   // SM/Robinsons/S&R look cheaper than they are in uncovered categories
   // (condiments, canned goods…) and compressed the whole store comparison.
   const mult = store.multiplier[ing.category] ?? store.defaultMultiplier;
   const base = overrides?.[ing.id] ?? ing.price;
-  return round2(base * mult);
+  return ranges ? priceRangeAt(ing, store, overrides, ranges).max : round2(base * mult);
 }
 
 function round2(n: number): number {
@@ -39,19 +52,19 @@ export function householdScale(r: Recipe, householdSize: number): number {
   return householdSize / r.servings;
 }
 
-export function recipeCostAt(r: Recipe, householdSize: number, store: StoreDef, overrides?: PriceOverrides): number {
+export function recipeCostAt(r: Recipe, householdSize: number, store: StoreDef, overrides?: PriceOverrides, ranges?: PriceRanges): number {
   const scale = householdScale(r, householdSize);
   let total = 0;
   for (const ri of r.ingredients) {
     const ing = ingredient(ri.id);
-    total += priceAt(ing, store, overrides) * ri.qty * scale;
+    total += priceAt(ing, store, overrides, ranges) * ri.qty * scale;
   }
   return round2(total);
 }
 
-export function riceCostPerMealAt(householdSize: number, store: StoreDef, overrides?: PriceOverrides): number {
+export function riceCostPerMealAt(householdSize: number, store: StoreDef, overrides?: PriceOverrides, ranges?: PriceRanges): number {
   const rice = ingredient('rice');
-  return round2(priceAt(rice, store, overrides) * RICE_KG_PER_PERSON_MEAL * householdSize);
+  return round2(priceAt(rice, store, overrides, ranges) * RICE_KG_PER_PERSON_MEAL * householdSize);
 }
 
 export interface GroceryLine {
@@ -63,6 +76,7 @@ export interface GroceryLine {
   /** display string like "1.4 kg" or "6 pcs" */
   qtyLabel: string;
   cost: number;
+  costMin: number;
   /** what you'd actually buy at the store */
   packNote?: string;
 }
@@ -77,7 +91,7 @@ export interface GroceryList {
 }
 
 /** aggregate the whole week into a shopping list at the given store */
-export function buildGroceryList(plan: WeekPlan, prefs: Prefs, storeId: string, overrides?: PriceOverrides): GroceryList {
+export function buildGroceryList(plan: WeekPlan, prefs: Prefs, storeId: string, overrides?: PriceOverrides, ranges?: PriceRanges, edits: RecipeEdits = {}): GroceryList {
   const store = storesById[storeId] ?? storesById[STORE_ORDER[0]];
   const totals = new Map<string, number>(); // ingredientId -> qty in base units
 
@@ -91,8 +105,9 @@ export function buildGroceryList(plan: WeekPlan, prefs: Prefs, storeId: string, 
     for (const slot of ['breakfast', 'lunch', 'dinner'] as const) {
       const meal = d[slot];
       if (meal.isLeftover) continue;
-      const r = RECIPES.find((x) => x.id === meal.recipeId);
-      if (!r) continue;
+      const original = RECIPES.find((x) => x.id === meal.recipeId);
+      if (!original) continue;
+      const r = recipeWithEdits(original, edits);
       const mult = slot === 'dinner' && dinnerDouble ? 2 : 1;
       const scale = householdScale(r, prefs.householdSize) * mult;
       for (const ri of r.ingredients) {
@@ -121,7 +136,8 @@ export function buildGroceryList(plan: WeekPlan, prefs: Prefs, storeId: string, 
       qty: roundedQty,
       unit: ing.unit,
       qtyLabel: formatQty(roundedQty, ing.unit),
-      cost: round2(priceAt(ing, store, overrides) * roundedQty),
+      cost: round2(priceAt(ing, store, overrides, ranges) * roundedQty),
+      costMin: round2(priceRangeAt(ing, store, overrides, ranges).min * roundedQty),
       packNote: ing.packNote,
     });
   }
@@ -141,7 +157,7 @@ export function buildGroceryList(plan: WeekPlan, prefs: Prefs, storeId: string, 
     let t = 0;
     for (const [id, qty] of totals) {
       const ing = ingredient(id);
-      t += priceAt(ing, s, overrides) * round2(qty);
+      t += priceAt(ing, s, overrides, ranges) * round2(qty);
     }
     return { storeId: sid, name: s.name, total: round2(t) };
   }).sort((a, b) => a.total - b.total);

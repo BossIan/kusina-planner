@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "neateat-ph",
+    "name": "Kusina Planner",
     "slug": "neateat-ph",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "scheme": "neateatph",
+    "scheme": "kusinaplanner",
     "experiments": {
       "typedRoutes": true
     },
@@ -14,9 +14,9 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.neateatph.app",
+      "package": "com.kusinaplanner.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0E5C33",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

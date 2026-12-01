@@ -8,10 +8,12 @@ import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import { Link } from 'expo-router';
 import { colors, spacing, typeScale } from '@/components/theme';
 import { Button, Card } from '@/components/ui';
+import RecipeIcon from '@/components/recipe-icon';
 import { RECIPE_LOOKUP } from '@/data/lookup';
+import { recipeWithEdits } from '@/engine/recipe-ingredients';
 import { buildGroceryList, peso, recipeCostAt } from '@/engine/grocery';
 import { hasLeftoverDependent, type MealType } from '@/engine/plan';
-import { effectiveOverrides, regeneratePlan, swapSlot, useAppState } from '@/state/store';
+import { effectiveOverrides, effectiveRanges, regeneratePlan, swapSlot, useAppState } from '@/state/store';
 import { storesById } from '@/data/stores';
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -19,9 +21,10 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 export default function WeekScreen() {
   const state = useAppState();
   const overrides = effectiveOverrides(state);
+  const ranges = effectiveRanges(state);
   // the displayed week total is the actual grocery bill — one number,
   // one source of truth, no centavo drift between screens
-  const weekCost = state.plan ? buildGroceryList(state.plan, state.prefs, state.storeId, overrides).total : 0;
+  const weekCost = state.plan ? buildGroceryList(state.plan, state.prefs, state.storeId, overrides, ranges, state.recipeEdits ?? {}).total : 0;
   const overBudget = weekCost > state.prefs.weeklyBudget;
   const store = storesById[state.storeId];
   if (!state.plan) return null;
@@ -31,7 +34,7 @@ export default function WeekScreen() {
       <Card style={styles.summary}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View>
-            <Text style={typeScale.small}>Estimated week total at {store.shortName}</Text>
+            <Text style={typeScale.small}>Upper-end week estimate at {store.shortName}</Text>
             <Text style={[typeScale.h1, { color: overBudget ? colors.danger : colors.peso }]}>{peso(weekCost)}</Text>
             <Text style={typeScale.small}>
               budget {peso(state.prefs.weeklyBudget)} · {state.prefs.householdSize}{' '}
@@ -52,8 +55,9 @@ export default function WeekScreen() {
           <Text style={[typeScale.h3, { marginBottom: spacing(2) }]}>{DAY_NAMES[d.day]}</Text>
           {(['breakfast', 'lunch', 'dinner'] as MealType[]).map((slot) => {
             const meal = d[slot];
-            const recipe = RECIPE_LOOKUP.get(meal.recipeId);
-            if (!recipe) return null;
+            const original = RECIPE_LOOKUP.get(meal.recipeId);
+            if (!original) return null;
+            const recipe = recipeWithEdits(original, state.recipeEdits ?? {});
             // a dinner whose leftovers ARE tomorrow's lunch is cooked as a
             // double batch — the grocery bill charges it that way, so the row
             // must show the doubled cost or the rows can't reconcile with the
@@ -61,13 +65,14 @@ export default function WeekScreen() {
             // per leftover pair made the total look inflated)
             const doubleBatch = slot === 'dinner' && !meal.isLeftover && hasLeftoverDependent(state.plan!, d.day);
             const batchMult = doubleBatch ? 2 : 1;
-            const cost = meal.isLeftover ? 0 : recipeCostAt(recipe, state.prefs.householdSize, store, overrides) * batchMult;
+            const cost = meal.isLeftover ? 0 : recipeCostAt(recipe, state.prefs.householdSize, store, overrides, ranges) * batchMult;
             return (
               <View key={slot} style={styles.mealRow}>
                 <Link href={`/recipe/${recipe.id}`} asChild>
                   <Pressable style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                       <Text style={styles.slotLabel}>{slot}</Text>
+                      <RecipeIcon recipe={recipe} size="small" />
                       <View style={{ flex: 1 }}>
                         <Text style={typeScale.body}>
                           {recipe.name}

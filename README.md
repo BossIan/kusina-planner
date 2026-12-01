@@ -86,7 +86,7 @@ npx eas-cli@latest build --platform android --profile preview
 npx eas-cli@latest build --platform android --profile production
 ```
 
-The Expo/EAS backend project still uses the original immutable slug `neateat-ph`; the public app, package, and repository identity are **Kusina Planner**.
+The EAS project is linked by `extra.eas.projectId`; the public app, package, and repository identity are **Kusina Planner**.
 
 Google Play assets and the listing draft are in [`docs/play-store`](docs/play-store/listing.md), with the privacy policy at [`docs/privacy-policy.md`](docs/privacy-policy.md).
 

@@ -64,7 +64,6 @@ export interface AppState {
 }
 
 const STORAGE_KEY = 'kusina-planner/v1';
-const LEGACY_STORAGE_KEY = 'neateat-ph/v1';
 
 let state: AppState = {
   hydrated: false,
@@ -104,11 +103,7 @@ function persist() {
 
 export async function hydrate(): Promise<void> {
   try {
-    let raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      raw = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
-      if (raw) AsyncStorage.setItem(STORAGE_KEY, raw).catch(() => {});
-    }
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
     if (raw) {
       const saved = JSON.parse(raw);
       state = { ...state, ...saved, hydrated: true };

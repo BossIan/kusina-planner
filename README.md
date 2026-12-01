@@ -88,6 +88,8 @@ npx eas-cli@latest build --platform android --profile production
 
 The Expo/EAS backend project still uses the original immutable slug `neateat-ph`; the public app, package, and repository identity are **Kusina Planner**.
 
+Google Play assets and the listing draft are in [`docs/play-store`](docs/play-store/listing.md), with the privacy policy at [`docs/privacy-policy.md`](docs/privacy-policy.md).
+
 ## Honest limitations
 
 - PSA prices are official monthly averages published with a lag. They are a strong baseline, not today’s exact shelf tag.
